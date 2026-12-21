@@ -51,6 +51,7 @@ class PullRequest(_Model):
     base_branch: str
     is_draft: bool = False
     is_fork: bool = False
+    is_open: bool = True
 
 
 class ThreadRef(_Model):
@@ -62,6 +63,12 @@ class CommentRef(_Model):
     pr: PullRequestRef
     id: str
     thread: ThreadRef | None = None
+
+
+class ThreadComment(_Model):
+    author: str
+    body: str
+    by_self: bool = False  # written by the reviewer's own account
 
 
 class CommitRef(_Model):
@@ -164,6 +171,7 @@ class ExecResult(_Model):
 
 class AgentTaskKind(StrEnum):
     REVIEW = "review"
+    ANSWER = "answer"
     FIX = "fix"
     RESOLVE_CONFLICTS = "resolve_conflicts"
     WALKTHROUGH = "walkthrough"

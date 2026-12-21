@@ -137,4 +137,7 @@ class FindingRow(Base):
     # Where the forge put it. A reply arrives with the thread's id.
     comment_id: Mapped[str | None] = mapped_column(String(64))
     thread_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open|dismissed|fixed
+    dismissed_because: Mapped[str | None] = mapped_column(Text)
+    fixed_in: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -46,6 +46,11 @@ class ForgeConformance:
         reply = await forge.reply(original, "thanks")
         assert reply.pr == pull_request.ref
         assert reply.thread == original.thread
+        await forge.acknowledge(reply)
+        if original.thread:
+            first, second = await forge.get_thread(original.thread)
+            assert "Body 3" in first.body and second.body == "thanks"
+            assert first.by_self and second.by_self
         if Capability.THREAD_RESOLVE in forge.capabilities and original.thread:
             await forge.resolve_thread(original.thread)
 

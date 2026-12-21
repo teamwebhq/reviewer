@@ -1,29 +1,19 @@
 from __future__ import annotations
 
-import os
-import subprocess
-from pathlib import Path
-
 import pytest
 
 from pr_reviewer.app import register_handlers
-from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
 from pr_reviewer.domain import (
-    AgentResult,
-    AgentTask,
     CheckState,
-    CloneCredentials,
     Permission,
-    PullRequest,
-    PullRequestRef,
-    RepoRef,
     Skill,
 )
 from pr_reviewer.events import CommandIssued, PullRequestChanged
+from pr_reviewer.findings import Findings
 from pr_reviewer.jobs import JobQueue
-from pr_reviewer.plugins.fakes import FakeAgent, FakeForge, FakeSandboxProvider, MemoryArtifactStore
 from pr_reviewer.plugins.loader import Plugins
-from pr_reviewer.review import Reviewer, ReviewFailed, execute
+from pr_reviewer.replies import Replier
+from pr_reviewer.review import Reviewer, ReviewFailed
 from pr_reviewer.review_settings import (
     DEFAULTS,
     Kind,
@@ -31,110 +21,7 @@ from pr_reviewer.review_settings import (
     ReviewSettings,
     ReviewSettingsStore,
 )
-
-REPO = RepoRef(forge="fake", owner="acme", name="app")
-REF = PullRequestRef(repo=REPO, number=1)
-FINDING = {
-    "file": "./app.py",
-    "line": 2,
-    "severity": 80,
-    "confidence": 90,
-    "category": "bug",
-    "title": "Subtracts",
-    "body": "add() subtracts.",
-}
-
-
-def git(cwd: Path, *args: str) -> str:
-    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
-    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull}
-    done = subprocess.run(
-        ["git", *identity, *args], cwd=cwd, env=env, check=True, capture_output=True, text=True
-    )
-    return done.stdout.strip()
-
-
-class LocalForge(FakeForge):
-    """Fakes everything but the repository, which is a real one on disk."""
-
-    path: Path
-
-    async def clone_credentials(self, repo: RepoRef, *, write: bool = False) -> CloneCredentials:
-        assert not write
-        return CloneCredentials(url=f"file://{self.path}")
-
-
-class WatchingAgent(FakeAgent):
-    """Records what the checkout looks like when the agent starts."""
-
-    diff = ""
-
-    async def run(self, sandboxes, sandbox, task: AgentTask) -> AgentResult:
-        base = task.prompt.split("git diff ")[1].split(" ")[0]
-        seen = await execute(sandboxes, sandbox, f"cd {task.workdir} && git diff {base} HEAD")
-        self.diff = seen.stdout
-        return await super().run(sandboxes, sandbox, task)
-
-
-@pytest.fixture
-def forge(tmp_path: Path) -> LocalForge:
-    path = tmp_path / "origin"
-    path.mkdir()
-    git(path, "init", "-q", "-b", "main")
-    (path / "app.py").write_text("def add(a, b):\n    return a + b\n")
-    git(path, "add", ".")
-    git(path, "commit", "-qm", "first")
-    git(path, "checkout", "-qb", "feature")
-    (path / "app.py").write_text("def add(a, b):\n    return a - b\n")
-    git(path, "commit", "-qam", "break it")
-    head = git(path, "rev-parse", "HEAD")
-    git(path, "checkout", "-q", "main")
-    (path / "other.py").write_text("later = True\n")  # main has moved on since
-    git(path, "add", ".")
-    git(path, "commit", "-qm", "second")
-
-    forge = LocalForge()
-    forge.path = path
-    forge.pull_requests[REF] = PullRequest(
-        ref=REF,
-        title="Change add",
-        author="alice",
-        head_sha=head,
-        head_branch="feature",
-        base_sha=git(path, "rev-parse", "HEAD"),
-        base_branch="main",
-    )
-    return forge
-
-
-@pytest.fixture
-def agent() -> WatchingAgent:
-    agent = WatchingAgent()
-    agent.responses["review"] = {"summary": "Changes add.", "findings": [FINDING]}
-    return agent
-
-
-@pytest.fixture
-def plugins(tmp_path: Path, forge: LocalForge, agent: WatchingAgent) -> Plugins:
-    return Plugins(
-        forge=forge,
-        sandbox=FakeSandboxProvider({"root": str(tmp_path / "sandboxes")}),
-        agent=agent,
-        store=MemoryArtifactStore(),
-    )
-
-
-@pytest.fixture
-async def sessions(tmp_path: Path):
-    run_migrations(tmp_path / "test.db")
-    engine = make_engine(tmp_path / "test.db")
-    yield make_sessionmaker(engine)
-    await engine.dispose()
-
-
-@pytest.fixture
-def reviewer(sessions, plugins: Plugins) -> Reviewer:
-    return Reviewer(sessions, plugins)
+from tests.conftest import FINDING, REF, REPO, LocalForge, WatchingAgent
 
 
 async def test_review(
@@ -145,11 +32,11 @@ async def test_review(
     # Only what the PR changed, although main has moved on.
     assert "+    return a - b" in agent.diff and "other.py" not in agent.diff
     [(_, summary, [finding])] = forge.reviews
-    assert summary == "Changes add."
+    assert summary.startswith("Changes add.")
     assert finding.file == "app.py"
     assert review.findings[0].thread_id == forge.comments[0][0].thread.id  # type: ignore[union-attr]
     assert [s.state for _, s in forge.statuses] == [CheckState.RUNNING, CheckState.NEUTRAL]
-    assert forge.statuses[-1][1].title == "1 finding"
+    assert forge.statuses[-1][1].title == "1 open finding"
     assert await plugins.sandbox.list(labels={}) == []
 
 
@@ -161,12 +48,12 @@ async def test_a_commit_is_reviewed_once_unless_forced(
     assert len(forge.reviews) == 1
     assert "earlier versions" not in agent.tasks[0].prompt
     assert await reviewer.review(REF, force=True)
-    assert "- app.py:2 Subtracts" in agent.tasks[1].prompt
+    assert "1. app.py:2 Subtracts" in agent.tasks[1].prompt
 
     agent.responses["review"] = {"summary": "Nothing new.", "findings": []}
     assert await reviewer.review(REF, force=True)
     status = forge.statuses[-1][1]
-    assert (status.state, status.title) == (CheckState.NEUTRAL, "No new problems")
+    assert (status.state, status.title) == (CheckState.NEUTRAL, "2 open findings")
 
 
 async def test_settings_shape_the_review(
@@ -232,7 +119,7 @@ async def test_events_lead_to_reviews(
 ) -> None:
     queue = JobQueue(sessions)
     settings = ReviewSettingsStore(sessions)
-    register_handlers(queue, plugins, reviewer, settings)
+    register_handlers(queue, plugins, reviewer, Replier(sessions, plugins), settings)
 
     async def deliver(event) -> int:
         before = len(forge.reviews)
@@ -261,3 +148,31 @@ async def test_events_lead_to_reviews(
     assert await deliver(command("dance")) == 0
     await settings.set_enabled(REPO, False)
     assert await deliver(command("review")) == 0
+
+
+async def test_next_review_settles_and_remembers(
+    sessions, reviewer: Reviewer, forge: LocalForge, agent: WatchingAgent
+) -> None:
+    other = {**FINDING, "title": "No tests"}
+    wrong = {**FINDING, "title": "Wrong"}
+    agent.responses["review"]["findings"] = [FINDING, other, wrong]
+    review = await reviewer.review(REF)
+    assert review
+    findings = Findings(sessions)
+    await findings.dismiss(review.findings[2], "minus is intended")
+
+    agent.responses["review"] = {"summary": "Better.", "findings": [], "fixed_earlier": [2, 9]}
+    assert await reviewer.review(REF, force=True)
+    text = agent.tasks[1].prompt
+    assert "1. app.py:2 Subtracts\n2. app.py:2 No tests\n" in text
+    assert "- app.py:2 Wrong (because: minus is intended)" in text
+    assert [f.status for f in await findings.of(REF)] == ["open", "fixed", "dismissed"]
+    assert [t.id for t in forge.resolved] == [review.findings[1].thread_id]
+    assert forge.statuses[-1][1].title == "1 open finding"
+
+    # Another pull request in the repository learns from the dismissal only.
+    second = REF.model_copy(update={"number": 2})
+    forge.pull_requests[second] = forge.pull_requests[REF].model_copy(update={"ref": second})
+    assert await reviewer.review(second)
+    text = agent.tasks[2].prompt
+    assert "- Wrong (because: minus is intended)" in text and "Subtracts" not in text

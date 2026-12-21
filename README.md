@@ -9,7 +9,7 @@ A self-hosted pull request reviewer driven by a coding agent. Everything platfor
 
 v1 targets GitHub, Railway Sandboxes and Claude Code. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
-**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end, with settings per repository in a web UI. It deploys to Railway. Replies and fixes come next.
+**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end, with settings per repository in a web UI. It deploys to Railway. Replies work too: it answers, dismisses or fixes. Automatic fixes, merge conflicts and previews come next.
 
 ## Layout
 
@@ -19,7 +19,7 @@ src/pr_reviewer/
   plugins/               interfaces, capabilities, loader, JSON-RPC bridge, fakes
   db/                    SQLite (WAL) + Alembic migrations
   jobs.py                durable job queue on SQLite
-  review.py              the review flow
+  review.py              the review flow; replies.py handles replies to its comments
   app.py                 FastAPI control plane (webhooks, health)
   review_settings.py     which repositories to review and how, and skills
   web/                   settings pages and setup wizard; plugin_settings.py encrypts secrets
@@ -62,6 +62,16 @@ No repository is reviewed until you switch it on, even if the GitHub App has acc
 - **Skills:** longer instructions that the agent loads when a change calls for them. Write one there or paste a `SKILL.md`, and switch it on or off per repository. A skill is a single file for now.
 
 Your sign-in lasts 30 days. Changing `SETUP_TOKEN` signs everyone out. Anyone with the token can change every setting.
+
+### Replying to a comment
+
+Reply in the comment's thread, in your own words:
+
+- **Ask or argue:** it looks at the code again and answers.
+- **Dismiss:** say why it doesn't apply. The thread is resolved, and later reviews in the repository take the reason into account.
+- **Fix:** "yes, fix it", or say how. It pushes one commit to the pull request's branch and resolves the thread. This doesn't work for forks.
+
+Only people who can push to the repository can dismiss findings or ask for fixes. When a later push solves a finding, the next review resolves its thread. The check on the pull request passes once no finding is open.
 
 ### Reviewing a pull request by hand
 

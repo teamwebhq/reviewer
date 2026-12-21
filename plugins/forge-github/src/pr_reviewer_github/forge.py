@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import re
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import quote
@@ -27,6 +29,7 @@ from pr_reviewer.domain import (
     SetupRedirect,
     SetupResult,
     SetupStep,
+    ThreadComment,
     ThreadRef,
 )
 from pr_reviewer.events import ForgeEvent
@@ -36,6 +39,7 @@ from pr_reviewer_github.api import ApiError, GitHubApi
 from pr_reviewer_github.diff import commentable_lines
 from pr_reviewer_github.git import Identity, push_patches
 
+log = logging.getLogger(__name__)
 MAX_BODY = 65_000  # GitHub's limit is 65,535 characters
 MERGEABILITY_WAITS_S = (1, 2, 4, 8)  # GitHub computes it in the background, once asked
 
@@ -236,6 +240,7 @@ class GitHubForge:
             base_sha=pr["base"]["sha"],
             base_branch=pr["base"]["ref"],
             is_draft=pr.get("draft", False),
+            is_open=pr["state"] == "open",
             is_fork=head_repo is None or head_repo["id"] != pr["base"]["repo"]["id"],
         )
 
@@ -359,6 +364,26 @@ class GitHubForge:
         # A thread is known by its first comment. That is what webhooks and the reply endpoint
         # use; only resolving needs GraphQL's own thread id, and looks it up.
         return CommentRef(pr=pr, id=str(comment_id), thread=ThreadRef(pr=pr, id=str(comment_id)))
+
+    async def get_thread(self, thread: ThreadRef) -> list[ThreadComment]:
+        login = await self._login()
+        comments = []
+        async for comment in self._api.pages(thread.pr.repo, f"/pulls/{thread.pr.number}/comments"):
+            if thread.id in (str(comment["id"]), str(comment.get("in_reply_to_id"))):
+                author = (comment.get("user") or {}).get("login", "ghost")  # a deleted account
+                body = re.sub(r"\A<!-- pr-reviewer:.*? -->\n", "", comment["body"])
+                comments.append(ThreadComment(author=author, body=body, by_self=author == login))
+        if not comments:
+            raise PluginError(f"no review thread {thread.id} on {thread.pr.repo.full_name}")
+        return comments
+
+    async def acknowledge(self, comment: CommentRef) -> None:
+        kind = "pulls" if comment.thread else "issues"
+        path = f"/{kind}/comments/{comment.id}/reactions"
+        try:
+            await self._api.repo(comment.pr.repo, "POST", path, json={"content": "eyes"})
+        except PluginError as exc:
+            log.info("could not react to a comment: %s", exc)
 
     async def reply(self, to: CommentRef, body: str) -> CommentRef:
         if to.thread is None:

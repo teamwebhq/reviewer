@@ -27,6 +27,7 @@ from pr_reviewer.jobs import JobQueue
 from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import WebhookRejected
 from pr_reviewer.plugins.loader import KINDS, Plugins, load_all
+from pr_reviewer.replies import Replier
 from pr_reviewer.review import Reviewer
 from pr_reviewer.review_settings import ReviewSettingsStore
 from pr_reviewer.web.auth import Auth, NotSignedIn, sign_in_page
@@ -49,7 +50,11 @@ def _concurrency_key(event: ForgeEvent) -> str | None:
 
 
 def register_handlers(
-    queue: JobQueue, plugins: Plugins, reviewer: Reviewer, settings: ReviewSettingsStore
+    queue: JobQueue,
+    plugins: Plugins,
+    reviewer: Reviewer,
+    replier: Replier,
+    settings: ReviewSettingsStore,
 ) -> None:
     async def enqueue_review(event: PullRequestChanged | CommandIssued, *, force: bool) -> None:
         key = _concurrency_key(event)
@@ -75,7 +80,17 @@ def register_handlers(
                 permission = await plugins.forge.permission(event.pr.repo, event.author)
                 if permission in (Permission.WRITE, Permission.ADMIN):
                     await enqueue_review(event, force=True)
-        # Milestones 3 and 5 add replies and merge conflicts.
+            case CommentReplied():
+                await queue.enqueue(
+                    "reply",
+                    {"event": event.model_dump(mode="json")},
+                    concurrency_key=_concurrency_key(event),
+                )
+        # Milestone 5 adds merge conflicts.
+
+    @queue.handler("reply")
+    async def handle_reply(payload: dict[str, Any]) -> None:
+        await replier.handle(CommentReplied.model_validate(payload["event"]))
 
     @queue.handler("review")
     async def handle_review(payload: dict[str, Any]) -> None:
@@ -111,7 +126,9 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         app.include_router(SettingsPages(sessions, loaded, review_settings, auth).router())
         auth.announce()
         queue = JobQueue(sessions, concurrency=settings.worker_concurrency)
-        register_handlers(queue, loaded, Reviewer(sessions, loaded), review_settings)
+        register_handlers(
+            queue, loaded, Reviewer(sessions, loaded), Replier(sessions, loaded), review_settings
+        )
         app.state.settings = settings
         app.state.sessions = sessions
         app.state.plugins = loaded

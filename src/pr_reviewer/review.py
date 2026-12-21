@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-import base64
 import logging
-import shlex
-from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pr_reviewer.db.models import FindingRow, ReviewRow, utcnow
@@ -20,15 +16,13 @@ from pr_reviewer.domain import (
     AgentTaskKind,
     CheckState,
     CheckStatus,
-    CloneCredentials,
-    ExecResult,
     Finding,
     PullRequest,
     PullRequestRef,
-    Resources,
-    Sandbox,
+    ThreadRef,
 )
-from pr_reviewer.plugins.interfaces import PluginError, SandboxProvider
+from pr_reviewer.findings import DISMISSED, OPEN, Findings
+from pr_reviewer.plugins.interfaces import PluginError
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.review_settings import (
     CUSTOM,
@@ -38,10 +32,10 @@ from pr_reviewer.review_settings import (
     Policy,
     ReviewSettingsStore,
 )
+from pr_reviewer.workspace import WORKDIR, open_workspace
 
 log = logging.getLogger(__name__)
-WORKDIR = "repo"
-CLONE_TIMEOUT_S = 900
+HOW_TO_REPLY = "<sub>Reply to a comment to ask about it, dismiss it, or have me fix it.</sub>"
 
 
 class ReviewFailed(Exception):
@@ -70,6 +64,10 @@ class ReportedFinding(BaseModel):
 class ReviewOutput(BaseModel):
     summary: str = Field(description="One or two sentences: what the PR does and your verdict")
     findings: list[ReportedFinding]
+    fixed_earlier: list[int] = Field(
+        default=[],
+        description="Numbers of the earlier findings you were given that the code no longer has",
+    )
 
 
 def output_schema(policy: Policy) -> dict[str, Any]:
@@ -78,7 +76,21 @@ def output_schema(policy: Policy) -> dict[str, Any]:
     return schema
 
 
-def prompt(pr: PullRequest, merge_base: str, earlier: list[FindingRow], policy: Policy) -> str:
+def by_status(findings: list[FindingRow], status: str) -> list[FindingRow]:
+    return [f for f in findings if f.status == status]
+
+
+def _because(finding: FindingRow) -> str:
+    return f" (because: {finding.dismissed_because})" if finding.dismissed_because else ""
+
+
+def prompt(
+    pr: PullRequest,
+    merge_base: str,
+    earlier: list[FindingRow],
+    lessons: list[FindingRow],
+    policy: Policy,
+) -> str:
     kinds = "\n".join(f"- {k.value}: {KINDS[k].looks_for}" for k in policy.kinds)
     if CUSTOM in policy.categories:
         kinds += f"\n- {CUSTOM}: anything else that the instructions or skills below ask for"
@@ -130,54 +142,40 @@ relevant to the changes:
 
 {listed}
 """
-    if earlier:
-        listed = "\n".join(f"- {f.file}:{f.line} {f.title}" for f in earlier)
+    still_open, dismissed = by_status(earlier, OPEN), by_status(earlier, DISMISSED)
+    if still_open:
+        listed = "\n".join(
+            f"{n}. {f.file}:{f.line} {f.title}" for n, f in enumerate(still_open, start=1)
+        )
         text += f"""
-These were reported on earlier versions of this pull request. Do not report them again:
+You reported these on earlier versions of this pull request. Do not report them again. Check
+which of them the current code no longer has, and give their numbers as fixed_earlier:
+
+{listed}
+"""
+    if dismissed:
+        listed = "\n".join(f"- {f.file}:{f.line} {f.title}{_because(f)}" for f in dismissed)
+        text += f"""
+You reported these too, and people dismissed them. Do not report them again:
+
+{listed}
+"""
+    if lessons:
+        listed = "\n".join(f"- {f.title}{_because(f)}" for f in lessons)
+        text += f"""
+People dismissed these findings on other pull requests in this repository. Do not report the same
+kind of thing where the same reason applies:
 
 {listed}
 """
     return text
 
 
-def git_auth(credentials: CloneCredentials) -> dict[str, str]:
-    """Credentials for one git command, passed so that git doesn't save them in the clone."""
-    if not credentials.token:
-        return {}
-    pair = f"{credentials.username or 'git'}:{credentials.token}"
-    return {
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": f"http.{credentials.url}.extraHeader",
-        "GIT_CONFIG_VALUE_0": f"Authorization: Basic {base64.b64encode(pair.encode()).decode()}",
-    }
-
-
-async def execute(
-    provider: SandboxProvider,
-    sandbox: Sandbox,
-    command: str,
-    *,
-    env: Mapping[str, str] | None = None,
-    timeout_s: int = 600,
-) -> ExecResult:
-    """Run a command and insist that it succeeds."""
-    out = {"stdout": "", "stderr": ""}
-    code: int | None = None
-    async for event in provider.exec(sandbox, command, env=env, timeout_s=timeout_s):
-        if event.kind == "exit":
-            code = event.exit_code
-        else:
-            out[event.kind] += event.data
-    if code != 0:
-        raise ReviewFailed(f"`{command[:200]}` exited with {code}: {out['stderr'][-1000:]}")
-    return ExecResult(exit_code=0, **out)
-
-
 class Reviewer:
     def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
         self._sessions = sessions
         self._plugins = plugins
+        self._findings = Findings(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
     async def review(self, ref: PullRequestRef, *, force: bool = False) -> ReviewRow | None:
@@ -185,9 +183,8 @@ class Reviewer:
         commit that has been reviewed already. `force` reviews those too."""
         forge = self._plugins.forge
         pr = await forge.get_pull_request(ref)
-        if not force and (pr.is_draft or await self._reviewed(pr)):
+        if not force and (pr.is_draft or await self._findings.covers(pr)):
             return None
-        reported_before = bool(await self._earlier_findings(ref))
         await forge.set_status(pr, CheckStatus(state=CheckState.RUNNING, title="Reviewing"))
         try:
             row = await self._review(pr)
@@ -202,44 +199,13 @@ class Reviewer:
                 ),
             )
             raise
-        if count := len(row.findings):
-            title = f"{count} finding{'' if count == 1 else 's'}"
-        else:
-            # Earlier findings aren't repeated, and may well still be open.
-            title = "No new problems" if reported_before else "No problems"
-        await forge.set_status(
-            pr,
-            CheckStatus(
-                state=CheckState.NEUTRAL if count or reported_before else CheckState.SUCCESS,
-                title=title,
-                summary=row.summary,
-            ),
-        )
+        await forge.set_status(pr, await self._findings.check_status(ref, row.summary))
         return row
-
-    @staticmethod
-    def _same_pr(ref: PullRequestRef) -> tuple:  # type: ignore[type-arg]
-        return (
-            ReviewRow.forge == ref.repo.forge,
-            ReviewRow.repo == ref.repo.full_name,
-            ReviewRow.number == ref.number,
-        )
-
-    async def _reviewed(self, pr: PullRequest) -> bool:
-        async with self._sessions() as session:
-            query = select(ReviewRow.id).where(
-                *self._same_pr(pr.ref), ReviewRow.head_sha == pr.head_sha
-            )
-            return await session.scalar(query.limit(1)) is not None
-
-    async def _earlier_findings(self, ref: PullRequestRef) -> list[FindingRow]:
-        async with self._sessions() as session:
-            query = select(FindingRow).join(ReviewRow).where(*self._same_pr(ref))
-            return list(await session.scalars(query.order_by(FindingRow.created_at)))
 
     async def _review(self, pr: PullRequest) -> ReviewRow:
         policy = await self._settings.policy(pr.ref.repo)
-        result = await self._run_agent(pr, policy)
+        earlier = await self._findings.of(pr.ref)
+        result = await self._run_agent(pr, policy, earlier)
         if not result.ok:
             raise ReviewFailed(result.error or "the agent failed")
         try:
@@ -262,7 +228,10 @@ class Reviewer:
                 reported,
             )
         findings.sort(key=lambda f: (-f.severity, -f.confidence))
-        comments = await self._plugins.forge.post_review(pr, output.summary, findings)
+        summary = output.summary
+        if findings:
+            summary += f"\n\n{HOW_TO_REPLY}"
+        comments = await self._plugins.forge.post_review(pr, summary, findings)
 
         row = ReviewRow(
             forge=pr.ref.repo.forge,
@@ -288,48 +257,33 @@ class Reviewer:
         )
         async with self._sessions.begin() as session:
             session.add(row)
+        still_open = by_status(earlier, OPEN)
+        numbers = set(output.fixed_earlier)
+        await self._settle_fixed(pr, [f for n, f in enumerate(still_open, 1) if n in numbers])
         return row
 
-    async def _run_agent(self, pr: PullRequest, policy: Policy) -> AgentResult:
-        provider, agent = self._plugins.sandbox, self._plugins.agent
-        sandbox = await provider.create(
-            labels={"app": "pr-reviewer", "pr": f"{pr.ref.repo.full_name}#{pr.ref.number}"},
-            resources=Resources(),
-        )
-        try:
-            merge_base = await self._check_out(sandbox, pr)
-            for command in agent.install_commands():
-                await execute(provider, sandbox, command)
-            return await agent.run(
-                provider,
-                sandbox,
+    async def _run_agent(
+        self, pr: PullRequest, policy: Policy, earlier: list[FindingRow]
+    ) -> AgentResult:
+        lessons = await self._findings.dismissed_elsewhere(pr.ref)
+        async with open_workspace(self._plugins, pr) as space:
+            return await space.run_agent(
                 AgentTask(
                     kind=AgentTaskKind.REVIEW,
                     workdir=WORKDIR,
-                    prompt=prompt(pr, merge_base, await self._earlier_findings(pr.ref), policy),
+                    prompt=prompt(pr, space.merge_base, earlier, lessons, policy),
                     output_schema=output_schema(policy),
                     skills=policy.skills,
-                ),
+                )
             )
-        finally:
-            try:
-                await provider.destroy(sandbox)
-            except PluginError:
-                # Its idle timeout is the backstop. Don't lose a review over this.
-                log.exception("could not destroy sandbox %s", sandbox.id)
 
-    async def _check_out(self, sandbox: Sandbox, pr: PullRequest) -> str:
-        """Clone the PR's head into WORKDIR. Returns the commit it branched off from."""
-        credentials = await self._plugins.forge.clone_credentials(pr.ref.repo)
-        head, base = shlex.quote(pr.head_sha), shlex.quote(pr.base_sha)
-        # The head is fetched by commit, because a fork's branch isn't in this repository.
-        result = await execute(
-            self._plugins.sandbox,
-            sandbox,
-            f"git clone -q --no-checkout {shlex.quote(credentials.url)} {WORKDIR} && "
-            f"cd {WORKDIR} && git fetch -q origin {head} {base} && "
-            f"git checkout -q -B pr {head} && git merge-base {base} {head}",
-            env=git_auth(credentials),
-            timeout_s=CLONE_TIMEOUT_S,
-        )
-        return result.stdout.strip()
+    async def _settle_fixed(self, pr: PullRequest, fixed: list[FindingRow]) -> None:
+        for finding in fixed:
+            await self._findings.mark_fixed(finding, pr.head_sha)
+            if finding.thread_id:
+                try:
+                    await self._plugins.forge.resolve_thread(
+                        ThreadRef(pr=pr.ref, id=finding.thread_id)
+                    )
+                except PluginError as exc:
+                    log.warning("could not resolve thread %s: %s", finding.thread_id, exc)

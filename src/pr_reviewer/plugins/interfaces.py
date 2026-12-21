@@ -32,6 +32,7 @@ from pr_reviewer.domain import (
     SetupResult,
     SetupStep,
     SnapshotRef,
+    ThreadComment,
     ThreadRef,
 )
 from pr_reviewer.events import ForgeEvent
@@ -106,6 +107,15 @@ class Forge(Plugin, Protocol):
     ) -> dict[str, CommentRef]:
         """Post findings as one review. Returns finding id -> comment. A finding the forge
         can't anchor to the diff is posted without a thread, never dropped."""
+        ...
+
+    async def get_thread(self, thread: ThreadRef) -> list[ThreadComment]:
+        """The thread's comments, oldest first. The first is the one that started it."""
+        ...
+
+    async def acknowledge(self, comment: CommentRef) -> None:
+        """Show that a comment was seen, for instance with a reaction. Must not raise when that
+        isn't possible: nothing depends on it."""
         ...
 
     async def reply(self, to: CommentRef, body: str) -> CommentRef: ...

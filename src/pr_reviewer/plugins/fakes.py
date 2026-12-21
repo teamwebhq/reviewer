@@ -42,6 +42,7 @@ from pr_reviewer.domain import (
     SetupField,
     SetupStep,
     SnapshotRef,
+    ThreadComment,
     ThreadRef,
 )
 from pr_reviewer.events import ForgeEvent
@@ -226,6 +227,8 @@ class FakeForge:
         self.mergeable: dict[PullRequestRef, Mergeability] = {}
         self.reviews: list[tuple[PullRequestRef, str, list[Finding]]] = []
         self.comments: list[tuple[CommentRef, str]] = []
+        self.replies: list[tuple[ThreadRef, ThreadComment]] = []  # by people, for tests to fill
+        self.acknowledged: list[CommentRef] = []
         self.resolved: set[ThreadRef] = set()
         self.pushes: list[tuple[PullRequestRef, list[Patch]]] = []
         self.statuses: list[tuple[PullRequestRef, CheckStatus]] = []
@@ -295,6 +298,19 @@ class FakeForge:
             self.comments.append((ref, finding.body))
             refs[finding.id] = ref
         return refs
+
+    async def get_thread(self, thread: ThreadRef) -> list[ThreadComment]:
+        own = [
+            ThreadComment(author="reviewer", body=body, by_self=True)
+            for ref, body in self.comments
+            if ref.thread == thread
+        ]
+        if not own:
+            raise PluginError(f"unknown thread {thread}")
+        return own + [comment for of, comment in self.replies if of == thread]
+
+    async def acknowledge(self, comment: CommentRef) -> None:
+        self.acknowledged.append(comment)
 
     async def reply(self, to: CommentRef, body: str) -> CommentRef:
         ref = CommentRef(pr=to.pr, id=str(next(self._ids)), thread=to.thread)

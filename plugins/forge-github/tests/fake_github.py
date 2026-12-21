@@ -82,6 +82,7 @@ class FakeGitHub:
         if is_("GET", f"{repo}/pulls/1"):
             return 200, {
                 "title": "Add thing",
+                "state": "open",
                 "body": None,
                 "user": {"login": "alice"},
                 "head": {"sha": self.head_sha, "ref": "feature", "repo": self.head_repo},
@@ -96,6 +97,12 @@ class FakeGitHub:
         if match := is_("GET", rf"{repo}/pulls/1/reviews/(\d+)/comments"):
             mine = [c for c in self.review_comments if c["review"] == int(match[1])]
             return 200, page(mine)
+        if is_("GET", f"{repo}/pulls/1/comments"):
+            return 200, page([{"user": BOT, **c} for c in self.review_comments])
+        if match := is_("POST", rf"{repo}/pulls/comments/(\d+)/reactions"):
+            assert body == {"content": "eyes"}
+            known = int(match[1]) in {c["id"] for c in self.review_comments}
+            return (201, {"id": 1}) if known else (404, {"message": "Not Found"})
         if is_("POST", f"{repo}/pulls/1/comments"):
             assert body["subject_type"] == "file"
             if body["path"] not in {f["filename"] for f in self.files}:
@@ -103,9 +110,9 @@ class FakeGitHub:
             return 201, self.add(self.review_comments, {"review": 0, **body})
         if match := is_("POST", rf"{repo}/pulls/1/comments/(\d+)/replies"):
             root = next((c for c in self.review_comments if c["id"] == int(match[1])), None)
-            if root is None or "reply_to" in root:
+            if root is None or "in_reply_to_id" in root:
                 return 404, {"message": "Not Found"}
-            reply = {"review": 0, "reply_to": root["id"], **body}
+            reply = {"review": 0, "in_reply_to_id": root["id"], **body}
             return 201, self.add(self.review_comments, reply)
         if is_("GET", f"{repo}/issues/1/comments"):
             return 200, page(self.issue_comments)
@@ -172,7 +179,7 @@ class FakeGitHub:
         if "resolveReviewThread" in query:
             self.resolved.append(variables["id"])
             return {"resolveReviewThread": {"thread": {"id": variables["id"]}}}
-        roots = [c for c in self.review_comments if "reply_to" not in c]
+        roots = [c for c in self.review_comments if "in_reply_to_id" not in c]
         start = int(variables["after"] or 0)
         end = start + 2  # small pages, to exercise paging
         threads = {
