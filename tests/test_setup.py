@@ -19,6 +19,7 @@ STEP = "/setup/forge/webhook"
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     return Settings(
+        _env_file=None,
         database_path=tmp_path / "app.db",
         start_worker=False,
         setup_token="open-sesame",
@@ -62,7 +63,10 @@ def test_saves_encrypted_applies_now_and_after_a_restart(
 
 def test_refuses_to_store_secrets_under_the_default_key(tmp_path: Path) -> None:
     settings = Settings(
-        database_path=tmp_path / "app.db", start_worker=False, setup_token="open-sesame"
+        _env_file=None,
+        database_path=tmp_path / "app.db",
+        start_worker=False,
+        setup_token="open-sesame",
     )
     with TestClient(create_app(settings)) as client:
         client.get("/setup?token=open-sesame")

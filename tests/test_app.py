@@ -28,7 +28,7 @@ def forge() -> FakeForge:
 
 @pytest.fixture
 def client(tmp_path: Path, forge: FakeForge):
-    settings = Settings(database_path=tmp_path / "app.db", start_worker=False)
+    settings = Settings(_env_file=None, database_path=tmp_path / "app.db", start_worker=False)
     plugins = Plugins(
         forge=forge,
         sandbox=FakeSandboxProvider({"root": str(tmp_path / "sb")}),
