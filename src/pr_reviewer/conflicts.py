@@ -27,7 +27,8 @@ class Resolution(BaseModel):
     )
     explanation: str = Field(
         description="At most 80 words, for the pull request: how you resolved the conflicts, or "
-        "what you need to know to do it"
+        "what you need to know to do it. People read it after your work was committed and pushed, so "
+        "don't describe the state of the merge or the working directory"
     )
 
 
