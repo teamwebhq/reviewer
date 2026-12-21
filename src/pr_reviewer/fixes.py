@@ -1,0 +1,280 @@
+"""Fixing findings: one commit each, all pushed together."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pr_reviewer.db.models import FindingRow, ReviewRow
+from pr_reviewer.domain import (
+    AgentTask,
+    AgentTaskKind,
+    CommentRef,
+    Patch,
+    PullRequest,
+    PullRequestRef,
+    ThreadComment,
+    ThreadRef,
+)
+from pr_reviewer.findings import OPEN, Findings
+from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
+from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.review_settings import Policy, ReviewSettingsStore
+from pr_reviewer.workspace import IDENTITY, WORKDIR, CommandFailed, Workspace, open_workspace
+
+log = logging.getLogger(__name__)
+ATTEMPTS = 2  # the second is for when someone pushes while we work
+MAX_AT_ONCE = 10
+# Another bot that answers each of our pushes with one of its own would otherwise keep us going.
+MAX_AUTOMATIC_PER_PR = 20
+
+
+class AgentFailed(Exception):
+    pass
+
+
+class Fix(BaseModel):
+    fixed: bool = Field(description="Whether you changed the code as asked")
+    commit_message: str = Field(
+        default="", description="A subject line of at most 72 characters, saying what changed"
+    )
+    explanation: str = Field(
+        description="One to three sentences for the thread: what you changed and how you checked "
+        "it, or why you changed nothing"
+    )
+
+
+def conversation(finding: FindingRow, thread: list[ThreadComment]) -> str:
+    text = f"""\
+<finding file="{finding.file}" line="{finding.line}">
+{finding.title}
+
+{finding.body}
+
+Suggested fix: {finding.proposed_fix or "(none)"}
+</finding>
+
+<thread>
+"""
+    for comment in thread[1:]:  # the first one is the finding
+        text += f"{'you' if comment.by_self else comment.author}: {comment.body}\n\n"
+    return text + "</thread>\n"
+
+
+def context(pr: PullRequest, merge_base: str, policy: Policy) -> str:
+    text = f"""\
+You review pull requests. This is about "{pr.title}" by {pr.author}, which is checked out in the
+current directory. See its changes with `git diff {merge_base} HEAD`.
+"""
+    if policy.instructions:
+        text += f"""
+Instructions from the people who run this reviewer:
+
+<instructions>
+{policy.instructions}
+</instructions>
+"""
+    return text
+
+
+FIX_RULES = """
+Change only what this one fix needs, in the style of the code around it. Update or add a test if
+the repository has tests for this code. Run the relevant tests or a quick check if you can.
+
+Everything you leave in the working directory becomes one commit, so remove any files that don't
+belong in it. Don't commit or push yourself. If the problem is already gone, or the fix would be
+wrong, change nothing and explain.
+"""
+
+UNPROMPTED = """
+Nobody asked for this fix. So first make sure that the problem is real. If how to fix it is a
+choice that belongs to the author, change nothing, and ask them in your explanation.
+"""
+
+
+async def run_task(
+    space: Workspace,
+    pr: PullRequest,
+    policy: Policy,
+    kind: AgentTaskKind,
+    prompt: str,
+    schema: dict[str, Any],
+) -> dict[str, Any]:
+    result = await space.run_agent(
+        AgentTask(
+            kind=kind,
+            workdir=WORKDIR,
+            prompt=context(pr, space.merge_base, policy) + prompt,
+            output_schema=schema,
+            skills=policy.skills,
+            allow_edits=kind is not AgentTaskKind.ANSWER,
+        )
+    )
+    if not result.ok or result.output is None:
+        raise AgentFailed(result.error or "the agent failed")
+    return result.output
+
+
+async def make_fix(
+    space: Workspace, pr: PullRequest, policy: Policy, finding: FindingRow, prompt: str
+) -> tuple[Fix, Patch | None]:
+    """Fix one finding on top of the workspace's current commit. Leaves the workspace clean."""
+    parent = (await space.execute(f"cd {WORKDIR} && git rev-parse HEAD")).stdout.strip()
+    try:
+        output = await run_task(
+            space, pr, policy, AgentTaskKind.FIX, prompt + FIX_RULES, Fix.model_json_schema()
+        )
+        try:
+            fix = Fix.model_validate(output)
+        except ValidationError as exc:
+            raise AgentFailed(f"the agent's answer doesn't fit the schema: {exc}") from exc
+        if fix.fixed:
+            message = fix.commit_message.strip() or f"Fix: {finding.title}"
+            await space.write_file("message", message.encode())
+            # One commit, whatever the agent did to the index or committed by itself.
+            await space.execute(
+                f"cd {WORKDIR} && git reset -q --soft {parent} && git add -A && "
+                "if git diff --cached --quiet; then : >../patch; else "
+                f"git {IDENTITY} commit -q --no-verify --no-gpg-sign -F ../message && "
+                "git format-patch -1 --binary --stdout >../patch; fi"
+            )
+            mbox = (await space.read_file("patch")).decode(errors="surrogateescape")
+            if not mbox:
+                raise AgentFailed("the agent says it fixed the problem, but it changed nothing")
+            return fix, Patch(message=message, mbox=mbox, finding_id=finding.id)
+    except AgentFailed, CommandFailed, PluginError:
+        await _reset(space, parent)
+        raise
+    await _reset(space, parent)
+    return fix, None
+
+
+async def _reset(space: Workspace, commit: str) -> None:
+    await space.execute(f"cd {WORKDIR} && git reset -q --hard {commit} && git clean -fdq")
+
+
+def cannot_push(pr: PullRequest) -> str | None:
+    if not pr.is_open:
+        return "it is closed"
+    return "it comes from a fork" if pr.is_fork else None
+
+
+def comment_of(pr: PullRequestRef, finding: FindingRow) -> CommentRef | None:
+    if finding.comment_id is None:
+        return None
+    thread = ThreadRef(pr=pr, id=finding.thread_id) if finding.thread_id else None
+    return CommentRef(pr=pr, id=finding.comment_id, thread=thread)
+
+
+class Fixer:
+    """Fixes several findings at once: those it is sure about after a review, or all of them
+    when somebody asks."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
+        self._plugins = plugins
+        self._findings = Findings(sessions)
+        self._settings = ReviewSettingsStore(sessions)
+
+    async def automatic(self, review: ReviewRow, ref: PullRequestRef) -> list[str]:
+        """The ids of the review's findings to fix without being asked."""
+        policy = await self._settings.policy(ref.repo)
+        return [f.id for f in review.findings if policy.fixes(f.severity, f.confidence)]
+
+    async def fix(self, ref: PullRequestRef, ids: list[str] | None) -> None:
+        """Fix the findings with these ids, or if None, every open one because someone asked."""
+        try:
+            problem = await self._fix(ref, ids)
+        except Exception:
+            log.exception("could not fix findings on %s#%s", ref.repo.full_name, ref.number)
+            problem = "Something went wrong on my side. The reviewer's log has the details."
+        if problem and ids is None:
+            await self._plugins.forge.comment(ref, problem)
+        elif problem:
+            log.info("no automatic fixes on %s#%s: %s", ref.repo.full_name, ref.number, problem)
+
+    async def _select(self, ref: PullRequestRef, ids: list[str] | None) -> list[FindingRow]:
+        found = [f for f in await self._findings.of(ref) if f.status == OPEN]
+        found.sort(key=lambda f: (-f.severity, -f.confidence))
+        if ids is None:
+            return found[:MAX_AT_ONCE]
+        left = MAX_AUTOMATIC_PER_PR - (await self._findings.state(ref)).automatic_fixes
+        return [f for f in found if f.id in ids][: max(0, min(MAX_AT_ONCE, left))]
+
+    async def _fix(self, ref: PullRequestRef, ids: list[str] | None) -> str | None:
+        """Returns what to tell people if nothing could be done."""
+        forge = self._plugins.forge
+        policy = await self._settings.policy(ref.repo)
+        chosen = await self._select(ref, ids)
+        if not chosen:
+            return "There are no open findings to fix."
+        if ids is not None:
+            state = await self._findings.state(ref)
+            count = state.automatic_fixes + len(chosen)
+            await self._findings.update_state(ref, automatic_fixes=count)
+        for _ in range(ATTEMPTS):
+            pr = await forge.get_pull_request(ref)
+            if problem := cannot_push(pr):
+                return f"I can't push fixes to this pull request, because {problem}."
+            results: list[tuple[FindingRow, Fix, Patch | None]] = []
+            async with open_workspace(self._plugins, pr) as space:
+                for finding in chosen:
+                    thread: list[ThreadComment] = []
+                    if finding.thread_id:
+                        thread = await forge.get_thread(ThreadRef(pr=ref, id=finding.thread_id))
+                    prompt = (
+                        "\nYou made this comment. Fix the problem:\n\n"
+                        + conversation(finding, thread)
+                        + (UNPROMPTED if ids is not None else "")
+                    )
+                    try:
+                        fix, patch = await make_fix(space, pr, policy, finding, prompt)
+                    except AgentFailed as exc:  # the others may still work out
+                        log.warning("could not fix finding %s: %s", finding.id, exc)
+                        continue
+                    results.append((finding, fix, patch))
+            if not results:
+                return "I couldn't fix any of the open findings. The reviewer's log says why."
+            try:
+                patches = [patch for _, _, patch in results if patch]
+                commits = await forge.push(pr, patches) if patches else []
+            except HeadMoved:
+                log.info("%s#%s moved during fixes; starting over", ref.repo.full_name, ref.number)
+                continue
+            except UnsupportedOperation as exc:
+                return f"I couldn't push the fixes: {exc}."
+            await self._report(pr, results, [c.sha for c in commits])
+            return None
+        return "The branch keeps moving while I work on it. Ask again when it has settled."
+
+    async def _report(
+        self, pr: PullRequest, results: list[tuple[FindingRow, Fix, Patch | None]], shas: list[str]
+    ) -> None:
+        remaining = iter(shas)
+        done = [(f, fix, next(remaining) if patch else None) for f, fix, patch in results]
+        # The database first: if a comment fails, at least the state is right.
+        for finding, _, sha in done:
+            if sha:
+                await self._findings.mark_fixed(finding, sha)
+        if shas:
+            await self._findings.carry_over(self._plugins.forge, pr, shas[-1])
+        for finding, fix, sha in done:
+            await self.answer(pr.ref, finding, fix, sha)
+
+    async def answer(
+        self, ref: PullRequestRef, finding: FindingRow, fix: Fix, sha: str | None
+    ) -> None:
+        comment = comment_of(ref, finding)
+        if comment is None:
+            return
+        text = f"Fixed in {sha}. {fix.explanation}" if sha else fix.explanation
+        if comment.thread is None:  # it lands among the pull request's other comments
+            text = f"**{finding.title}**\n\n{text}"
+        try:
+            await self._plugins.forge.reply(comment, text)
+            if sha and comment.thread:
+                await self._plugins.forge.resolve_thread(comment.thread)
+        except PluginError as exc:
+            log.warning("could not report on finding %s: %s", finding.id, exc)

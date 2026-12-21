@@ -15,9 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pr_reviewer.db.models import ReviewRow, utcnow
 from pr_reviewer.domain import RepoInfo, RepoRef
+from pr_reviewer.findings import Findings
 from pr_reviewer.plugins.interfaces import Forge, PluginError
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.review_settings import (
+    AUTOFIX,
     DEFAULTS,
     KINDS,
     PICKINESS,
@@ -69,6 +71,7 @@ class SettingsPages:
         self._sessions = sessions
         self._plugins = plugins
         self._store = store
+        self._findings = Findings(sessions)
         self._auth = auth
         self._repos: tuple[Forge, float, list[RepoInfo]] | None = None
 
@@ -175,6 +178,7 @@ class SettingsPages:
             own=own or await self._store.get(self._store.scope(repo)),
             action=self._repo_url(repo),
             is_repo=True,
+            learned=await self._findings.lessons(repo),
             saved="saved" in request.query_params,
             error=error,
         )
@@ -188,6 +192,7 @@ class SettingsPages:
             skills=await self._store.skills(),
             all_kinds=KINDS,
             all_pickiness=PICKINESS,
+            all_autofix=AUTOFIX,
             error=error,
             **context,
         )
@@ -208,6 +213,9 @@ class SettingsPages:
             await self._store.set_enabled(repo, form["switch"][0] == "on")
             query = form.get("q", [""])[0]
             return RedirectResponse(f"/?{urlencode({'q': query})}" if query else "/", 303)
+        if "forget" in form:
+            await self._findings.forget(repo, form["forget"][0])
+            return RedirectResponse(f"{self._repo_url(repo)}#learned", 303)
         own: ReviewSettings | None = None
         try:
             own = settings_from_form(form, enabled="enabled" in form)
@@ -231,6 +239,7 @@ class SettingsPages:
             own=own or await self._store.get(DEFAULTS),
             action="/defaults",
             is_repo=False,
+            learned=[],
             saved="saved" in request.query_params,
             error=error,
         )

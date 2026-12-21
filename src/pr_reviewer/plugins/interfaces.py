@@ -19,6 +19,7 @@ from pr_reviewer.domain import (
     CommitRef,
     ExecEvent,
     Finding,
+    Merge,
     Mergeability,
     Patch,
     Permission,
@@ -129,9 +130,15 @@ class Forge(Plugin, Protocol):
 
     async def resolve_thread(self, thread: ThreadRef) -> None: ...
 
-    async def push(self, pr: PullRequest, patches: list[Patch]) -> CommitRef:
-        """Add one commit per patch on top of `pr.head_sha`, never forcing. Raises `HeadMoved`
-        if the branch has moved on, and `UnsupportedOperation` if it can't be pushed to."""
+    async def push(self, pr: PullRequest, patches: list[Patch]) -> list[CommitRef]:
+        """Add one commit per patch on top of `pr.head_sha`, never forcing, and return them in
+        order. Raises `HeadMoved` if the branch has moved on, and `UnsupportedOperation` if it
+        can't be pushed to."""
+        ...
+
+    async def push_merge(self, pr: PullRequest, merge: Merge) -> CommitRef:
+        """Add a merge commit with `pr.head_sha` and the base commit as its parents. Raises like
+        `push`."""
         ...
 
     async def mergeability(self, pr: PullRequestRef) -> Mergeability: ...

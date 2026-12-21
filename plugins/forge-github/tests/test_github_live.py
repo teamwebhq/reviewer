@@ -24,6 +24,7 @@ from pr_reviewer.domain import (
     CheckState,
     CheckStatus,
     Finding,
+    Merge,
     Mergeability,
     Patch,
     Permission,
@@ -202,9 +203,28 @@ class TestLiveGitHub(ForgeConformance):
         assert git("push", "-q", "origin", "HEAD", check=False).returncode != 0
         patch = Patch(message="Spell out three", mbox=git("format-patch", "-1", "--stdout").stdout)
 
-        pushed = await forge.push(pull_request, [patch])
+        [pushed] = await forge.push(pull_request, [patch])
         updated = await forge._api.repo(pull_request.ref.repo, "GET", f"/commits/{pushed.sha}")
         assert updated["parents"][0]["sha"] == pull_request.head_sha
         assert updated["author"]["login"] == await forge._login()
         with pytest.raises(HeadMoved):
             await forge.push(pull_request, [patch])
+
+    async def test_push_merge(
+        self, forge: GitHubForge, pull_request: PullRequest, tmp_path: Path
+    ) -> None:
+        def git(*args: str) -> str:
+            command = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args]
+            done = subprocess.run(command, cwd=tmp_path, check=True, capture_output=True, text=True)
+            return done.stdout
+
+        pr = await forge.get_pull_request(pull_request.ref)
+        creds = await forge.clone_credentials(pr.ref.repo)
+        url = creds.url.replace("https://", f"https://{creds.username}:{creds.token}@")
+        git("clone", "-q", "--branch", pr.head_branch, url, ".")
+        base = git("rev-parse", f"origin/{pr.base_branch}").strip()
+        diff = git("diff", "--binary", "--full-index", base, "HEAD")
+        pushed = await forge.push_merge(pr, Merge(message="Merge", base_sha=base, diff=diff))
+        commit = await forge._api.repo(pr.ref.repo, "GET", f"/commits/{pushed.sha}")
+        assert [p["sha"] for p in commit["parents"]] == [pr.head_sha, base]
+        assert commit["commit"]["tree"]["sha"] == git("rev-parse", "HEAD^{tree}").strip()

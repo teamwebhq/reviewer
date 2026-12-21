@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from sqlalchemy import exists, or_, select, update
+from sqlalchemy import select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pr_reviewer.db.models import FindingRow, ReviewRow
+from pr_reviewer.db.models import FindingRow, PullRequestRow, ReviewRow
 from pr_reviewer.domain import (
     CheckState,
     CheckStatus,
@@ -14,6 +14,7 @@ from pr_reviewer.domain import (
     RepoRef,
     ThreadRef,
 )
+from pr_reviewer.plugins.interfaces import Forge
 
 OPEN, DISMISSED, FIXED = "open", "dismissed", "fixed"
 MAX_LESSONS = 30
@@ -41,22 +42,56 @@ class Findings:
             query = select(FindingRow).join(ReviewRow).where(*_same_pr(thread.pr))
             return await session.scalar(query.where(FindingRow.thread_id == thread.id))
 
-    async def dismissed_elsewhere(self, ref: PullRequestRef) -> list[FindingRow]:
-        """The latest findings dismissed with a reason on the repository's other pull requests."""
+    async def lessons(
+        self, repo: RepoRef, *, besides: int | None = None
+    ) -> list[tuple[FindingRow, int]]:
+        """What reviews of a repository take into account: the latest findings that people
+        dismissed with a reason, and the pull requests they were on."""
         async with self._sessions() as session:
             query = (
-                select(FindingRow)
+                select(FindingRow, ReviewRow.number)
                 .join(ReviewRow)
                 .where(
-                    *_same_repo(ref.repo),
-                    ReviewRow.number != ref.number,
+                    *_same_repo(repo),
+                    ReviewRow.number != besides if besides is not None else true(),
                     FindingRow.status == DISMISSED,
                     FindingRow.dismissed_because != "",
                 )
                 .order_by(FindingRow.created_at.desc())
                 .limit(MAX_LESSONS)
             )
-            return list(await session.scalars(query))
+            return [(finding, number) for finding, number in await session.execute(query)]
+
+    async def forget(self, repo: RepoRef, finding_id: str) -> None:
+        """Drop the reason, so that it isn't applied any more. The finding stays dismissed."""
+        async with self._sessions.begin() as session:
+            of_repo = select(ReviewRow.id).where(*_same_repo(repo))
+            await session.execute(
+                update(FindingRow)
+                .where(FindingRow.id == finding_id, FindingRow.review_id.in_(of_repo))
+                .values(dismissed_because=None)
+            )
+
+    async def state(self, ref: PullRequestRef) -> PullRequestRow:
+        key = (ref.repo.forge, ref.repo.full_name, ref.number)
+        async with self._sessions() as session:
+            row = await session.get(PullRequestRow, key)
+        return row or PullRequestRow(forge=key[0], repo=key[1], number=key[2], automatic_fixes=0)
+
+    async def update_state(self, ref: PullRequestRef, **values: str | int) -> None:
+        row = await self.state(ref)
+        for name, value in values.items():
+            setattr(row, name, value)
+        async with self._sessions.begin() as session:
+            await session.merge(row)
+
+    async def carry_over(self, forge: Forge, pr: PullRequest, sha: str) -> None:
+        """We pushed `sha` on top of `pr`. That gets no review, so its check takes over what is
+        known, provided that the commit below it was reviewed."""
+        if await self.covers(pr):
+            await self.update_state(pr.ref, covered_head=sha)
+            head = pr.model_copy(update={"head_sha": sha})
+            await forge.set_status(head, await self.check_status(pr.ref))
 
     async def _set(self, finding: FindingRow, **values: str | None) -> None:
         async with self._sessions.begin() as session:
@@ -71,17 +106,11 @@ class Findings:
         await self._set(finding, status=FIXED, fixed_in=sha, dismissed_because=None)
 
     async def covers(self, pr: PullRequest) -> bool:
-        """Whether the head has been reviewed, or is one of our own fixes on top of that."""
+        """Whether the head has been reviewed, or is our own work on top of that."""
+        if (await self.state(pr.ref)).covered_head == pr.head_sha:
+            return True
         async with self._sessions() as session:
-            query = select(ReviewRow.id).where(
-                *_same_pr(pr.ref),
-                or_(
-                    ReviewRow.head_sha == pr.head_sha,
-                    exists().where(
-                        FindingRow.review_id == ReviewRow.id, FindingRow.fixed_in == pr.head_sha
-                    ),
-                ),
-            )
+            query = select(ReviewRow.id).where(*_same_pr(pr.ref), ReviewRow.head_sha == pr.head_sha)
             return await session.scalar(query.limit(1)) is not None
 
     async def check_status(self, ref: PullRequestRef, summary: str = "") -> CheckStatus:

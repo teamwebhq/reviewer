@@ -10,7 +10,7 @@ import pytest
 from pr_reviewer_github import GitHubForge
 from pr_reviewer_github.git import Identity, _environment
 
-from pr_reviewer.domain import Patch, PullRequest
+from pr_reviewer.domain import Merge, Patch, PullRequest
 from pr_reviewer.plugins import HeadMoved, PluginError
 
 
@@ -85,7 +85,8 @@ async def test_one_commit_per_patch(forge: GitHubForge, origin: Origin, pr: Pull
     origin.commit("Fix one\n\nBecause é.", {"app.py": "ONE\ntwo\n"})
     origin.commit("Fix two", {"app.py": "ONE\nTWO\n", "new/data.bin": bytes(range(256))})
     want = git(origin.work, "rev-parse", "HEAD^{tree}")
-    pushed = await forge.push(pr, origin.patches())
+    first, pushed = await forge.push(pr, origin.patches())
+    assert git(origin.bare, "rev-parse", "feature~1") == first.sha
 
     assert git(origin.bare, "rev-parse", "feature") == pushed.sha
     assert git(origin.bare, "rev-parse", "feature^{tree}") == want
@@ -95,6 +96,34 @@ async def test_one_commit_per_patch(forge: GitHubForge, origin: Origin, pr: Pull
     author = git(origin.bare, "log", "-1", "--format=%an <%ae>", "feature")
     assert author == ("test-reviewer[bot] <99+test-reviewer[bot]@users.noreply.github.com>")
     git(origin.bare, "fsck", "--strict")
+
+
+async def test_merge(forge: GitHubForge, origin: Origin, pr: PullRequest) -> None:
+    git(origin.work, "checkout", "-q", "-b", "main", "HEAD~1")
+    origin.commit("base", {"app.py": "one\nthree\n", "docs/big.txt": "changed\n", "é.txt": "x\n"})
+    base = origin.commit("more", {"new/data.bin": bytes(range(256))})
+    git(origin.work, "push", "-q", str(origin.bare), "main")
+    # What the sandbox does: merge, resolve, and describe the result as a diff from the base.
+    git(origin.work, "checkout", "-q", "feature")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(origin.work, "merge", "-q", "--no-commit", "main")
+    (origin.work / "app.py").write_text("one\ntwo\nthree\n")
+    git(origin.work, "add", "-A")
+    want = git(origin.work, "write-tree")
+    diff = git(origin.work, "diff", "--cached", "--binary", "--full-index", base) + "\n"
+    # The base branch may move on meanwhile.
+    git(origin.work, "commit", "-qm", "local")
+    git(origin.work, "checkout", "-q", "main")
+    origin.commit("later", {"later.txt": "x\n"})
+    git(origin.work, "push", "-q", str(origin.bare), "main")
+
+    pushed = await forge.push_merge(pr, Merge(message="Merge main", base_sha=base, diff=diff))
+    assert git(origin.bare, "rev-parse", "feature") == pushed.sha
+    assert git(origin.bare, "rev-parse", "feature^{tree}") == want
+    assert git(origin.bare, "log", "-1", "--format=%P", "feature") == f"{origin.head} {base}"
+    git(origin.bare, "fsck", "--strict")
+    with pytest.raises(HeadMoved):
+        await forge.push_merge(pr, Merge(message="again", base_sha=base, diff=diff))
 
 
 async def test_refuses_when_the_branch_moved(

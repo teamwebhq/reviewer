@@ -1,0 +1,293 @@
+from __future__ import annotations
+
+import pytest
+
+from pr_reviewer.app import register_handlers
+from pr_reviewer.conflicts import Resolver
+from pr_reviewer.domain import (
+    AgentResult,
+    AgentTask,
+    CheckState,
+    Mergeability,
+    Permission,
+    ThreadComment,
+    ThreadRef,
+)
+from pr_reviewer.events import BranchPushed, CommandIssued, PullRequestChanged
+from pr_reviewer.findings import Findings
+from pr_reviewer.fixes import MAX_AUTOMATIC_PER_PR, Fixer
+from pr_reviewer.jobs import JobQueue
+from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
+from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.replies import Replier
+from pr_reviewer.review import Reviewer
+from pr_reviewer.review_settings import Autofix, ReviewSettings, ReviewSettingsStore
+from pr_reviewer.workspace import execute
+from tests.conftest import FINDING, REF, REPO, LocalForge, WatchingAgent, git
+
+
+class WorkingAgent(WatchingAgent):
+    """Runs a shell command per task that may edit, picked by a word in the prompt."""
+
+    commands: dict[str, str]
+    seen: list[str]
+
+    async def run(self, sandboxes, sandbox, task: AgentTask) -> AgentResult:
+        if not task.allow_edits:
+            return await super().run(sandboxes, sandbox, task)
+        self.tasks.append(task)
+        about = task.prompt
+        word = next((w for w in self.commands if w in about), None)
+        if word is None:
+            return AgentResult(ok=False, error="no idea")
+        await execute(sandboxes, sandbox, f"cd {task.workdir} && {self.commands[word]}")
+        output = self.responses.get(word) or self.responses[task.kind.value]
+        return AgentResult(ok=True, output=output)
+
+
+@pytest.fixture
+def agent() -> WorkingAgent:
+    agent = WorkingAgent()
+    agent.commands = {
+        "Subtracts": "sed -i.bak 's/a - b/a + b/' app.py && rm app.py.bak",
+        "Undocumented": "echo '# adds' >> app.py",
+        "Doubtful": "echo junk > junk.txt",
+    }
+    agent.responses = {
+        "review": {
+            "summary": "Three.",
+            "findings": [
+                {**FINDING, "title": "Undocumented", "severity": 40},
+                {**FINDING, "title": "Subtracts"},
+                {**FINDING, "title": "Doubtful", "severity": 70},
+                {**FINDING, "title": "Unsure", "confidence": 60},
+            ],
+        },
+        "fix": {"fixed": True, "commit_message": "Fix it", "explanation": "Done."},
+        "Doubtful": {"fixed": False, "explanation": "Do you want A or B?"},
+        "resolve_conflicts": {"resolved": True, "explanation": "Kept both."},
+    }
+    return agent
+
+
+class App:
+    """The job handlers, with a queue that runs until it is empty."""
+
+    def __init__(self, sessions, plugins: Plugins) -> None:
+        self.queue = JobQueue(sessions)
+        self.settings = ReviewSettingsStore(sessions)
+        self.findings = Findings(sessions)
+        parts = [part(sessions, plugins) for part in (Reviewer, Replier, Fixer, Resolver)]
+        register_handlers(self.queue, plugins, *parts, self.settings)  # type: ignore[arg-type]
+
+    async def configure(self, **settings) -> None:
+        own = ReviewSettings(enabled=True, **settings)
+        await self.settings.save(self.settings.scope(REPO), own)
+
+    async def deliver(self, event) -> None:
+        await self.queue.enqueue("forge_event", {"event": event.model_dump(mode="json")})
+        while await self.queue.run_one():
+            pass
+
+    async def opened(self) -> None:
+        await self.deliver(
+            PullRequestChanged(delivery_id="d", pr=REF, action="opened", actor="a", head_sha="x")
+        )
+
+    async def command(self, name: str, args: str = "") -> None:
+        await self.deliver(
+            CommandIssued(delivery_id="d", pr=REF, author="alice", command=name, args=args)
+        )
+
+    async def statuses(self) -> dict[str, str]:
+        return {f.title: f.status for f in await self.findings.of(REF)}
+
+
+@pytest.fixture
+def app(sessions, plugins: Plugins, forge: LocalForge, monkeypatch: pytest.MonkeyPatch) -> App:
+    monkeypatch.setattr("pr_reviewer.app.CONFLICT_DELAY_S", 0)
+    forge.permissions[(REPO, "alice")] = Permission.WRITE
+    return App(sessions, plugins)
+
+
+async def test_nothing_is_pushed_by_default(app: App, forge: LocalForge) -> None:
+    await app.configure()
+    forge.mergeable[REF] = Mergeability.CONFLICTING
+    await app.opened()
+    assert len(forge.reviews) == 1
+    assert forge.pushes == [] and forge.merges == []
+
+
+async def test_fixes_what_it_is_sure_about(app: App, forge: LocalForge, tmp_path) -> None:
+    await app.configure(autofix=Autofix.ALL)
+    await app.opened()
+    [(_, patches)] = forge.pushes  # together, so that CI runs once
+    assert len(patches) == 2
+    git(forge.path, "checkout", "-q", "feature")
+    for patch in patches:
+        (tmp_path / "fix.patch").write_text(patch.mbox)
+        git(forge.path, "am", "-q", str(tmp_path / "fix.patch"))
+    assert (forge.path / "app.py").read_text().endswith("return a + b\n# adds\n")
+    assert not (forge.path / "junk.txt").exists()
+    assert await app.statuses() == {
+        "Subtracts": "fixed",
+        "Undocumented": "fixed",
+        "Doubtful": "open",
+        "Unsure": "open",
+    }
+    said = [body for _, body in forge.comments]
+    assert "Do you want A or B?" in said
+    assert len([s for s in said if s.startswith("Fixed in ")]) == 2
+    assert len(forge.resolved) == 2
+    assert forge.statuses[-1][1].title == "2 open findings"
+    assert (await app.findings.state(REF)).automatic_fixes == 3
+
+
+async def test_only_serious_ones(app: App, forge: LocalForge) -> None:
+    await app.configure(autofix=Autofix.SERIOUS)
+    await app.opened()
+    [(_, [patch])] = forge.pushes
+    assert "return a + b" in patch.mbox
+
+
+async def test_automatic_fixes_stop_at_some_point(app: App, forge: LocalForge) -> None:
+    await app.configure(autofix=Autofix.ALL)
+    await app.findings.update_state(REF, automatic_fixes=MAX_AUTOMATIC_PER_PR)
+    await app.opened()
+    assert forge.pushes == []
+
+
+async def test_forks_get_no_automatic_fixes_and_no_noise(app: App, forge: LocalForge) -> None:
+    await app.configure(autofix=Autofix.ALL)
+    forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update={"is_fork": True})
+    await app.opened()
+    assert forge.pushes == [] and len(forge.comments) == 4  # the findings
+
+
+async def test_fix_command_takes_all_open_findings(
+    app: App, forge: LocalForge, agent: WorkingAgent
+) -> None:
+    await app.configure()
+    await app.command("fix")
+    assert "no open findings" in forge.comments[-1][1]
+    await app.opened()
+    [dismissed] = [f for f in await app.findings.of(REF) if f.title == "Undocumented"]
+    await app.findings.dismiss(dismissed, "")
+    [first] = [f for f in await app.findings.of(REF) if f.title == "Subtracts"]
+    thread = ThreadRef(pr=REF, id=first.thread_id or "")
+    forge.replies.append((thread, ThreadComment(author="bob", body="Use math.add")))
+    await app.command("fix")
+    # "Unsure" fails in this agent, which doesn't stop the others.
+    [(_, [patch])] = forge.pushes
+    assert "return a + b" in patch.mbox
+    assert any("bob: Use math.add" in t.prompt for t in agent.tasks)
+
+
+async def test_moving_branch(app: App, forge: LocalForge, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def moved(*_args):
+        raise HeadMoved("x")
+
+    monkeypatch.setattr(forge, "push", moved)
+    await app.configure()
+    await app.opened()
+    await app.command("fix")
+    assert "keeps moving" in forge.comments[-1][1]
+    assert "fixed" not in (await app.statuses()).values()
+
+
+# --- Conflicts ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def conflict(forge: LocalForge, agent: WorkingAgent) -> str:
+    """main changes the line that the pull request changed. Returns main's new commit."""
+    (forge.path / "app.py").write_text("def add(a, b):\n    return b + a\n")
+    git(forge.path, "commit", "-qam", "swap")
+    forge.mergeable[REF] = Mergeability.CONFLICTING
+    agent.commands["conflicts with"] = "printf 'def add(a, b):\\n    return b - a\\n' > app.py"
+    return git(forge.path, "rev-parse", "HEAD")
+
+
+PUSHED = BranchPushed(delivery_id="d", repo=REPO, branch="main", sha="x", actor="a")
+
+
+async def test_resolves_conflicts_when_the_base_moves(
+    app: App, forge: LocalForge, agent: WorkingAgent, conflict: str, tmp_path
+) -> None:
+    await app.configure(resolve_conflicts=True)
+    await app.deliver(PUSHED.model_copy(update={"branch": "other"}))
+    assert forge.merges == []
+    await app.deliver(PUSHED)
+    [(_, merge)] = forge.merges
+    assert merge.base_sha == conflict
+    assert merge.message.startswith("Merge branch 'main' into feature\n\nConflicts:\n\tapp.py")
+    # Applied to the base, the diff gives the merged result, with other.py from main intact.
+    (tmp_path / "diff").write_text(merge.diff)
+    git(forge.path, "apply", str(tmp_path / "diff"))
+    assert "return b - a" in (forge.path / "app.py").read_text()
+    assert "other.py" not in merge.diff
+    assert "- app.py" in agent.tasks[-1].prompt
+    assert "resolved the conflicts in `app.py`" in forge.comments[-1][1]
+
+
+async def test_check_carries_over_to_the_merge(app: App, forge: LocalForge, conflict: str) -> None:
+    await app.configure(resolve_conflicts=True)
+    await app.opened()
+    assert len(forge.reviews) == 1 and len(forge.merges) == 1
+    assert forge.statuses[-1][1].title == "4 open findings"
+    assert forge.statuses[-1][1].state is CheckState.NEUTRAL
+
+
+@pytest.mark.parametrize(
+    ("command", "answer", "says"),
+    [
+        ("true", {"resolved": False, "explanation": "A or B?"}, "A or B?"),
+        ("true", None, "went wrong"),  # claims success, but the markers are still there
+        ("git merge --abort", None, "went wrong"),  # would undo what main did
+    ],
+)
+async def test_unresolved_conflicts_are_reported_once(
+    app: App,
+    forge: LocalForge,
+    agent: WorkingAgent,
+    conflict: str,
+    command: str,
+    answer: dict | None,
+    says: str,
+) -> None:
+    agent.commands["conflicts with"] = command
+    if answer:
+        agent.responses["resolve_conflicts"] = answer
+    await app.configure(resolve_conflicts=True)
+    await app.deliver(PUSHED)
+    await app.deliver(PUSHED)
+    assert forge.merges == [] and len(agent.tasks) == 1
+    [(_, said)] = forge.comments
+    assert says in said and "/reviewer resolve" in said
+
+
+async def test_resolve_command(
+    app: App, forge: LocalForge, agent: WorkingAgent, conflict: str
+) -> None:
+    await app.configure()  # works although the automatic kind is off
+    await app.command("resolve", "keep ours")
+    assert len(forge.merges) == 1 and "keep ours" in agent.tasks[-1].prompt
+    forge.mergeable[REF] = Mergeability.MERGEABLE
+    await app.command("resolve")
+    assert "no conflicts" in forge.comments[-1][1]
+
+
+@pytest.mark.parametrize(
+    ("error", "says"),
+    [(UnsupportedOperation("it is protected"), "it is protected"), (PluginError("x"), "log")],
+)
+async def test_merge_that_cannot_be_pushed(
+    app: App, forge: LocalForge, conflict: str, monkeypatch, error: Exception, says: str
+) -> None:
+    async def fail(*_args):
+        raise error
+
+    monkeypatch.setattr(forge, "push_merge", fail)
+    await app.configure(resolve_conflicts=True)
+    await app.deliver(PUSHED)
+    assert says in forge.comments[-1][1]

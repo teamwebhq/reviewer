@@ -11,11 +11,13 @@ import asyncio
 import base64
 import os
 import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from pr_reviewer.domain import Patch
-from pr_reviewer.plugins import HeadMoved, PluginError
+from pr_reviewer.domain import Merge, Patch
+from pr_reviewer.plugins import HeadMoved, PluginError, UnsupportedOperation
 
 TIMEOUT_S = 300
 
@@ -81,6 +83,45 @@ def _environment(home: Path, url: str, token: str | None, author: Identity) -> d
     return env
 
 
+@asynccontextmanager
+async def _clone(
+    url: str, token: str | None, branch: str, expected_head: str, author: Identity
+) -> AsyncIterator[_Git]:
+    with tempfile.TemporaryDirectory(prefix="pr-reviewer-push-") as tmp:
+        home = Path(tmp)
+        repo = home / "repo.git"
+        repo.mkdir()
+        git = _Git(repo, _environment(home, url, token, author))
+        await git("init", "--quiet", "--bare")
+        await git("remote", "add", "origin", url)
+        await _fetch(git, f"refs/heads/{branch}")
+        head = await git("rev-parse", "FETCH_HEAD")
+        if head != expected_head:
+            raise HeadMoved(f"{branch} is at {head[:12]}, not {expected_head[:12]}")
+        yield git
+
+
+async def _fetch(git: _Git, what: str) -> None:
+    # Only one commit, without file contents. git fetches the few files that a patch touches when
+    # it needs them.
+    await git("fetch", "--quiet", "--depth=1", "--no-tags", "--filter=blob:none", "origin", what)
+
+
+async def _push(git: _Git, commit: str, branch: str) -> None:
+    try:
+        await git("push", "--quiet", "origin", f"{commit}:refs/heads/{branch}")
+    except PluginError as exc:
+        if "fetch first" in str(exc) or "non-fast-forward" in str(exc):
+            raise HeadMoved(f"{branch} moved while pushing") from exc
+        if "`workflows` permission" in str(exc):
+            raise UnsupportedOperation(
+                "it changes a GitHub Actions workflow, which this GitHub App has no permission for"
+            ) from exc
+        if "GH006" in str(exc) or "GH013" in str(exc):
+            raise UnsupportedOperation("the branch's protection rules don't allow it") from exc
+        raise
+
+
 async def push_patches(
     url: str,
     token: str | None,
@@ -89,37 +130,43 @@ async def push_patches(
     expected_head: str,
     patches: list[Patch],
     author: Identity,
-) -> str:
-    """Commit each patch on top of `expected_head` and push. Returns the new head."""
+) -> list[str]:
+    """Commit each patch on top of `expected_head` and push. Returns the new commits."""
     if not patches:
         raise PluginError("nothing to push")
-    with tempfile.TemporaryDirectory(prefix="pr-reviewer-push-") as tmp:
-        home = Path(tmp)
-        repo = home / "repo.git"
-        repo.mkdir()
-        git = _Git(repo, _environment(home, url, token, author))
-        await git("init", "--quiet", "--bare")
-        await git("remote", "add", "origin", url)
-        # Only the newest commit, without file contents. git fetches the few files that the
-        # patches touch when it needs them.
-        ref = f"refs/heads/{branch}"
-        await git("fetch", "--quiet", "--depth=1", "--no-tags", "--filter=blob:none", "origin", ref)
-        head = await git("rev-parse", "FETCH_HEAD")
-        if head != expected_head:
-            raise HeadMoved(f"{branch} is at {head[:12]}, not {expected_head[:12]}")
-        await git("read-tree", head)
-        for number, patch in enumerate(patches):
-            diff, message = home / f"{number}.diff", home / f"{number}.msg"
+    async with _clone(url, token, branch, expected_head, author) as git:
+        commits = [expected_head]
+        await git("read-tree", expected_head)
+        for patch in patches:
+            diff, message = git.directory.parent / "diff", git.directory.parent / "message"
             # Splits the diff from the mail around it, so that diff-like text in the commit
             # message can't be applied.
             await git("mailinfo", str(message), str(diff), stdin=patch.mbox)
             await git("apply", "--cached", "--whitespace=nowarn", str(diff))
             tree = await git("write-tree", "--missing-ok")
-            head = await git("commit-tree", tree, "-p", head, "-F", "-", stdin=patch.message)
-        try:
-            await git("push", "--quiet", "origin", f"{head}:{ref}")
-        except PluginError as exc:
-            if "fetch first" in str(exc) or "non-fast-forward" in str(exc):
-                raise HeadMoved(f"{branch} moved while pushing") from exc
-            raise
-        return head
+            args = ("commit-tree", tree, "-p", commits[-1], "-F", "-")
+            commits.append(await git(*args, stdin=patch.message))
+        await _push(git, commits[-1], branch)
+        return commits[1:]
+
+
+async def push_merge(
+    url: str,
+    token: str | None,
+    *,
+    branch: str,
+    expected_head: str,
+    merge: Merge,
+    author: Identity,
+) -> str:
+    """Push a merge commit of `expected_head` and the base commit. Returns it."""
+    async with _clone(url, token, branch, expected_head, author) as git:
+        await _fetch(git, merge.base_sha)
+        await git("read-tree", merge.base_sha)
+        if merge.diff:  # empty if the pull request adds nothing to the base any more
+            await git("apply", "--cached", "--whitespace=nowarn", "-", stdin=merge.diff)
+        tree = await git("write-tree", "--missing-ok")
+        parents = ("-p", expected_head, "-p", merge.base_sha)
+        commit = await git("commit-tree", tree, *parents, "-F", "-", stdin=merge.message)
+        await _push(git, commit, branch)
+        return commit

@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from pr_reviewer import __version__
 from pr_reviewer.config import Settings
+from pr_reviewer.conflicts import Resolver
 from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
 from pr_reviewer.db.models import WebhookDelivery
 from pr_reviewer.domain import Permission, PullRequestRef
@@ -23,6 +24,7 @@ from pr_reviewer.events import (
     ForgeEvent,
     PullRequestChanged,
 )
+from pr_reviewer.fixes import Fixer
 from pr_reviewer.jobs import JobQueue
 from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import WebhookRejected
@@ -35,6 +37,7 @@ from pr_reviewer.web.pages import SettingsPages
 from pr_reviewer.web.setup import SetupWizard
 
 log = logging.getLogger(__name__)
+CONFLICT_DELAY_S = 15  # right after a push, a forge may still give the old answer
 _event = TypeAdapter(ForgeEvent)
 
 
@@ -42,11 +45,14 @@ def _pull_request(event: PullRequestChanged | CommandIssued | CommentReplied) ->
     return event.comment.pr if isinstance(event, CommentReplied) else event.pr
 
 
+def _pr_key(pr: PullRequestRef) -> str:
+    return f"{pr.repo.forge}:{pr.repo.full_name}#{pr.number}"
+
+
 def _concurrency_key(event: ForgeEvent) -> str | None:
     if isinstance(event, BranchPushed):
         return None
-    pr = _pull_request(event)
-    return f"{pr.repo.forge}:{pr.repo.full_name}#{pr.number}"
+    return _pr_key(_pull_request(event))
 
 
 def register_handlers(
@@ -54,6 +60,8 @@ def register_handlers(
     plugins: Plugins,
     reviewer: Reviewer,
     replier: Replier,
+    fixer: Fixer,
+    resolver: Resolver,
     settings: ReviewSettingsStore,
 ) -> None:
     async def enqueue_review(event: PullRequestChanged | CommandIssued, *, force: bool) -> None:
@@ -64,6 +72,32 @@ def register_handlers(
             concurrency_key=key,
             dedupe_key=f"review:{key}:{force}",
         )
+
+    async def enqueue_conflicts(ref: PullRequestRef, *, delay_s: float = 0, **asked: Any) -> None:
+        key = _pr_key(ref)
+        await queue.enqueue(
+            "conflicts",
+            {"pr": ref.model_dump(mode="json"), **asked},
+            concurrency_key=key,
+            dedupe_key=None if asked else f"conflicts:{key}",
+            delay_s=delay_s,
+        )
+
+    async def enqueue_fixes(ref: PullRequestRef, ids: list[str] | None) -> None:
+        payload = {"pr": ref.model_dump(mode="json"), "ids": ids}
+        await queue.enqueue("fix", payload, concurrency_key=_pr_key(ref))
+
+    async def handle_command(event: CommandIssued) -> None:
+        permission = await plugins.forge.permission(event.pr.repo, event.author)
+        if permission not in (Permission.WRITE, Permission.ADMIN):
+            return
+        match event.command:
+            case "review":
+                await enqueue_review(event, force=True)
+            case "fix":
+                await enqueue_fixes(event.pr, None)
+            case "resolve":
+                await enqueue_conflicts(event.pr, asked=True, hint=event.args)
 
     @queue.handler("forge_event")
     async def handle_forge_event(payload: dict[str, Any]) -> None:
@@ -76,17 +110,21 @@ def register_handlers(
         match event:
             case PullRequestChanged() if event.action != "closed" and not event.by_self:
                 await enqueue_review(event, force=False)
-            case CommandIssued(command="review"):
-                permission = await plugins.forge.permission(event.pr.repo, event.author)
-                if permission in (Permission.WRITE, Permission.ADMIN):
-                    await enqueue_review(event, force=True)
+                await enqueue_conflicts(event.pr)
+            case BranchPushed() if (await settings.policy(repo)).resolve_conflicts:
+                # Forges send nothing when a pull request starts to conflict.
+                for ref in await plugins.forge.list_open_pull_requests(
+                    repo, base_branch=event.branch
+                ):
+                    await enqueue_conflicts(ref, delay_s=CONFLICT_DELAY_S)
+            case CommandIssued():
+                await handle_command(event)
             case CommentReplied():
                 await queue.enqueue(
                     "reply",
                     {"event": event.model_dump(mode="json")},
                     concurrency_key=_concurrency_key(event),
                 )
-        # Milestone 5 adds merge conflicts.
 
     @queue.handler("reply")
     async def handle_reply(payload: dict[str, Any]) -> None:
@@ -96,7 +134,23 @@ def register_handlers(
     async def handle_review(payload: dict[str, Any]) -> None:
         ref = PullRequestRef.model_validate(payload["pr"])
         if await settings.enabled(ref.repo):  # it may have been switched off since
-            await reviewer.review(ref, force=payload["force"])
+            review = await reviewer.review(ref, force=payload["force"])
+            if review and (ids := await fixer.automatic(review, ref)):
+                await enqueue_fixes(ref, ids)
+
+    @queue.handler("fix")
+    async def handle_fix(payload: dict[str, Any]) -> None:
+        ref = PullRequestRef.model_validate(payload["pr"])
+        if await settings.enabled(ref.repo):
+            await fixer.fix(ref, payload["ids"])
+
+    @queue.handler("conflicts")
+    async def handle_conflicts(payload: dict[str, Any]) -> None:
+        ref = PullRequestRef.model_validate(payload["pr"])
+        if await settings.enabled(ref.repo):
+            await resolver.resolve(
+                ref, asked=payload.get("asked", False), hint=payload.get("hint", "")
+            )
 
 
 async def load_configured(settings: Settings, store: PluginSettings) -> Plugins:
@@ -127,7 +181,13 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         auth.announce()
         queue = JobQueue(sessions, concurrency=settings.worker_concurrency)
         register_handlers(
-            queue, loaded, Reviewer(sessions, loaded), Replier(sessions, loaded), review_settings
+            queue,
+            loaded,
+            Reviewer(sessions, loaded),
+            Replier(sessions, loaded),
+            Fixer(sessions, loaded),
+            Resolver(sessions, loaded),
+            review_settings,
         )
         app.state.settings = settings
         app.state.sessions = sessions

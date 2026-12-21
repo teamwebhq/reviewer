@@ -24,6 +24,8 @@ from pr_reviewer.plugins.loader import Plugins
 log = logging.getLogger(__name__)
 WORKDIR = "repo"
 CLONE_TIMEOUT_S = 900
+# For git commands that insist on one. The forge plugin sets the real author when it pushes.
+IDENTITY = "-c user.name=reviewer -c user.email=reviewer@localhost"
 
 
 class CommandFailed(Exception):
@@ -68,7 +70,8 @@ async def execute(
 class Workspace:
     plugins: Plugins
     sandbox: Sandbox
-    merge_base: str  # the commit that the pull request branched off from
+    base_tip: str  # the newest commit of the base branch
+    merge_base: str  # the last commit that the pull request has in common with it
 
     async def run_agent(self, task: AgentTask) -> AgentResult:
         return await self.plugins.agent.run(self.plugins.sandbox, self.sandbox, task)
@@ -91,10 +94,10 @@ async def open_workspace(plugins: Plugins, pr: PullRequest) -> AsyncIterator[Wor
         resources=Resources(),
     )
     try:
-        merge_base = await _check_out(plugins, sandbox, pr)
+        base_tip, merge_base = await _check_out(plugins, sandbox, pr)
         for command in plugins.agent.install_commands():
             await execute(provider, sandbox, command)
-        yield Workspace(plugins, sandbox, merge_base)
+        yield Workspace(plugins, sandbox, base_tip, merge_base)
     finally:
         try:
             await provider.destroy(sandbox)
@@ -103,17 +106,22 @@ async def open_workspace(plugins: Plugins, pr: PullRequest) -> AsyncIterator[Wor
             log.exception("could not destroy sandbox %s", sandbox.id)
 
 
-async def _check_out(plugins: Plugins, sandbox: Sandbox, pr: PullRequest) -> str:
+async def _check_out(plugins: Plugins, sandbox: Sandbox, pr: PullRequest) -> tuple[str, str]:
     credentials = await plugins.forge.clone_credentials(pr.ref.repo)
     head, base = shlex.quote(pr.head_sha), shlex.quote(pr.base_sha)
+    # A forge may still report the base commit from when the pull request was last pushed to. Once
+    # the base branch is merged into it, comparing with that would show other people's changes.
+    branch = shlex.quote(f"refs/remotes/origin/{pr.base_branch}^{{commit}}")
+    tip = f"git rev-parse -q --verify {branch} || echo {base}" if pr.is_open else f"echo {base}"
     # The head is fetched by commit, because a fork's branch isn't in this repository.
     result = await execute(
         plugins.sandbox,
         sandbox,
         f"git clone -q --no-checkout {shlex.quote(credentials.url)} {WORKDIR} && "
         f"cd {WORKDIR} && git fetch -q origin {head} {base} && "
-        f"git checkout -q -B pr {head} && git merge-base {base} {head}",
+        f"git checkout -q -B pr {head} && tip=$({tip}) && echo $tip && git merge-base $tip {head}",
         env=git_auth(credentials),
         timeout_s=CLONE_TIMEOUT_S,
     )
-    return result.stdout.strip()
+    base_tip, merge_base = result.stdout.split()
+    return base_tip, merge_base

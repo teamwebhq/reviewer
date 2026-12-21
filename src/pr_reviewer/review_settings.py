@@ -89,6 +89,30 @@ PICKINESS: dict[Pickiness, PickinessInfo] = {
 }
 
 
+class Autofix(StrEnum):
+    OFF = "off"
+    SERIOUS = "serious"
+    ALL = "all"
+
+
+class AutofixInfo(NamedTuple):
+    label: str
+    description: str
+    min_severity: int
+    min_confidence: int
+
+
+AUTOFIX: dict[Autofix, AutofixInfo] = {
+    Autofix.OFF: AutofixInfo("Never", "Only when someone asks, in a reply or with /reviewer fix.", 101, 101),
+    Autofix.SERIOUS: AutofixInfo(
+        "Serious problems it is sure about", "Smaller ones wait for your reply.", 60, 85
+    ),
+    Autofix.ALL: AutofixInfo(
+        "Everything it is sure about", "Anything it doubts waits for your reply.", 0, 85
+    ),
+}
+
+
 class ReviewSettings(BaseModel):
     """One scope's settings as stored. `None` means: whatever the defaults say."""
 
@@ -99,11 +123,17 @@ class ReviewSettings(BaseModel):
     kinds: list[Kind] | None = None
     instructions: str = Field(default="", max_length=MAX_TEXT)
     ignore_default_instructions: bool = False
+    autofix: Autofix | None = None
+    resolve_conflicts: bool | None = None
     skills: dict[str, bool] = {}  # by name, where it differs from the skill's own default
 
 
 BUILT_IN = ReviewSettings(
-    pickiness=Pickiness.BALANCED, kinds=[Kind.BUG, Kind.SECURITY, Kind.PERFORMANCE]
+    pickiness=Pickiness.BALANCED,
+    kinds=[Kind.BUG, Kind.SECURITY, Kind.PERFORMANCE],
+    # These push to people's branches, so someone has to want that.
+    autofix=Autofix.OFF,
+    resolve_conflicts=False,
 )
 
 
@@ -114,6 +144,8 @@ class Policy(BaseModel):
     pickiness: Pickiness = Pickiness.BALANCED
     kinds: list[Kind] = BUILT_IN.kinds or []
     instructions: str = ""
+    autofix: Autofix = Autofix.OFF
+    resolve_conflicts: bool = False
     skills: list[Skill] = []
 
     @property
@@ -129,6 +161,11 @@ class Policy(BaseModel):
         # What people ask for in their own words is worth reporting however small it is.
         return finding.category == CUSTOM or finding.severity >= limits.min_severity
 
+    def fixes(self, severity: int, confidence: int) -> bool:
+        """Whether to fix a finding without being asked."""
+        limits = AUTOFIX[self.autofix]
+        return severity >= limits.min_severity and confidence >= limits.min_confidence
+
 
 def resolve(defaults: ReviewSettings, own: ReviewSettings, skills: list[SkillRow]) -> Policy:
     texts = [own.instructions]
@@ -140,6 +177,10 @@ def resolve(defaults: ReviewSettings, own: ReviewSettings, skills: list[SkillRow
         pickiness=own.pickiness or defaults.pickiness or Pickiness.BALANCED,
         kinds=kinds if kinds is not None else BUILT_IN.kinds or [],
         instructions="\n\n".join(t.strip() for t in texts if t.strip()),
+        autofix=own.autofix or defaults.autofix or Autofix.OFF,
+        resolve_conflicts=bool(
+            defaults.resolve_conflicts if own.resolve_conflicts is None else own.resolve_conflicts
+        ),
         skills=[
             Skill(name=s.name, description=s.description, content=s.content)
             for s in skills
@@ -254,6 +295,8 @@ def settings_from_form(form: dict[str, list[str]], *, enabled: bool) -> ReviewSe
             kinds=form.get("kinds", []) if one("own_kinds") else None,  # type: ignore[arg-type]
             instructions=one("instructions").replace("\r\n", "\n").strip(),
             ignore_default_instructions=bool(one("ignore_default_instructions")),
+            autofix=one("autofix") or None,  # type: ignore[arg-type]
+            resolve_conflicts=one("resolve_conflicts") or None,  # type: ignore[arg-type]
             skills={
                 key.removeprefix("skill:"): values[0] == "on"
                 for key, values in form.items()

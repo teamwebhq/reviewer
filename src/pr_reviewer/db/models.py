@@ -120,6 +120,20 @@ class ReviewRow(Base):
     __table_args__ = (Index("ix_reviews_pr", "forge", "repo", "number"),)
 
 
+class PullRequestRow(Base):
+    """What we did to a pull request by ourselves. Pull requests we never pushed to have none."""
+
+    __tablename__ = "pull_requests"
+
+    forge: Mapped[str] = mapped_column(String(32), primary_key=True)
+    repo: Mapped[str] = mapped_column(String(255), primary_key=True)
+    number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # A commit of ours on top of a reviewed one. It gets no review of its own.
+    covered_head: Mapped[str | None] = mapped_column(String(64))
+    automatic_fixes: Mapped[int] = mapped_column(Integer, default=0)
+    conflict_tried_head: Mapped[str | None] = mapped_column(String(64))
+
+
 class FindingRow(Base):
     __tablename__ = "findings"
 

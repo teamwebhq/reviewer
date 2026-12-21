@@ -41,6 +41,30 @@
 </div>
 </fieldset>
 
+<fieldset><legend>Fix without being asked</legend>
+<p class="muted">One commit per finding, pushed to the pull request's branch.</p>
+{% if is_repo %}
+<label class="choice"><input type="radio" name="autofix" value=""{% if not own.autofix %} checked{% endif %}>
+<span>Follow the defaults<small>Now: {{ all_autofix[defaults.autofix or "off"].label }}</small></span></label>
+{% endif %}
+{% for key, level in all_autofix.items() %}
+<label class="choice"><input type="radio" name="autofix" value="{{ key }}"{% if (own.autofix or ("" if is_repo else "off")) == key %} checked{% endif %}>
+<span>{{ level.label }}<small>{{ level.description }}</small></span></label>
+{% endfor %}
+</fieldset>
+
+<fieldset><legend>Resolve merge conflicts</legend>
+<p class="muted">Merges the base branch into the pull request's branch when the two conflict. If it isn't
+sure how, it comments instead.</p>
+{% if is_repo %}
+<label class="choice"><input type="radio" name="resolve_conflicts" value=""{% if own.resolve_conflicts is none %} checked{% endif %}>
+<span>Follow the defaults<small>Now: {{ "On" if defaults.resolve_conflicts else "Off" }}</small></span></label>
+{% endif %}
+<label class="choice"><input type="radio" name="resolve_conflicts" value="on"{% if own.resolve_conflicts %} checked{% endif %}><span>On</span></label>
+<label class="choice"><input type="radio" name="resolve_conflicts" value="off"{% if own.resolve_conflicts is false or (not is_repo and not own.resolve_conflicts) %} checked{% endif %}>
+<span>Off<small>Only when someone comments <code>/reviewer resolve</code></small></span></label>
+</fieldset>
+
 <h2 id="instructions">Your instructions</h2>
 <p class="muted">In your own words: what matters {{ "in this repository" if is_repo else "to you" }}, what to leave alone, how to
 phrase comments. The repository's own <code>CLAUDE.md</code> is read as well, if the agent is Claude.</p>
@@ -71,4 +95,20 @@ phrase comments. The repository's own <code>CLAUDE.md</code> is read as well, if
 {% endif %}
 <div class="actions"><button>Save</button></div>
 </form>
+
+{% if is_repo %}
+<h2 id="learned">What it has learned</h2>
+<p class="muted">When someone dismisses a comment and says why, later reviews of this repository take that
+into account{% if learned | length >= 30 %}. These are the latest 30, which is all it uses{% endif %}.</p>
+{% if learned %}
+<ul class="rows">
+{% for finding, number in learned %}
+<li><div>{{ finding.dismissed_because }}<small>{{ finding.title }} · #{{ number }}</small></div>
+<form method="post" action="{{ action }}"><button class="plain" name="forget" value="{{ finding.id }}" aria-label="Forget: {{ finding.dismissed_because }}">Forget</button></form></li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="muted">Nothing yet.</p>
+{% endif %}
+{% endif %}
 {% endblock %}

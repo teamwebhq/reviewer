@@ -9,7 +9,7 @@ A self-hosted pull request reviewer driven by a coding agent. Everything platfor
 
 v1 targets GitHub, Railway Sandboxes and Claude Code. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
-**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end, with settings per repository in a web UI. It deploys to Railway. Replies work too: it answers, dismisses or fixes. Automatic fixes, merge conflicts and previews come next.
+**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end, with settings per repository in a web UI. It deploys to Railway. Replies work too: it answers, dismisses or fixes. It can fix what it is sure about without being asked, and resolve merge conflicts. Running the app under review, previews and screenshots come next.
 
 ## Layout
 
@@ -19,7 +19,7 @@ src/pr_reviewer/
   plugins/               interfaces, capabilities, loader, JSON-RPC bridge, fakes
   db/                    SQLite (WAL) + Alembic migrations
   jobs.py                durable job queue on SQLite
-  review.py              the review flow; replies.py handles replies to its comments
+  review.py              the review flow; replies.py, fixes.py and conflicts.py act on it
   app.py                 FastAPI control plane (webhooks, health)
   review_settings.py     which repositories to review and how, and skills
   web/                   settings pages and setup wizard; plugin_settings.py encrypts secrets
@@ -68,10 +68,29 @@ Your sign-in lasts 30 days. Changing `SETUP_TOKEN` signs everyone out. Anyone wi
 Reply in the comment's thread, in your own words:
 
 - **Ask or argue:** it looks at the code again and answers.
-- **Dismiss:** say why it doesn't apply. The thread is resolved, and later reviews in the repository take the reason into account.
+- **Dismiss:** say why it doesn't apply. The thread is resolved, and later reviews in the repository take the reason into account. The repository's page lists what it has learned, and lets you make it forget.
 - **Fix:** "yes, fix it", or say how. It pushes one commit to the pull request's branch and resolves the thread. This doesn't work for forks.
 
 Only people who can push to the repository can dismiss findings or ask for fixes. When a later push solves a finding, the next review resolves its thread. The check on the pull request passes once no finding is open.
+
+### Letting it push by itself
+
+Both of these are off until you switch them on, under Defaults or per repository:
+
+- **Fix without being asked:** after a review, it fixes the findings it is sure about (confidence 85 or more), one commit each, in a single push. You choose between all of them and only the serious ones. If the fix is a matter of choice, it asks instead. It stops after 20 automatic fixes on a pull request.
+- **Resolve merge conflicts:** when a push makes a pull request conflict, it merges the base branch into the pull request's branch and resolves the conflicts. If it isn't sure, it comments with what has to be decided, and doesn't try again until the branch changes.
+
+It never force-pushes, and its own commits don't get a new review.
+
+### Commands
+
+Comment on the pull request itself. You need push access to the repository.
+
+| Command | What it does |
+|---|---|
+| `/reviewer review` | review the current commit again |
+| `/reviewer fix` | fix the open findings, at most 10 at a time |
+| `/reviewer resolve [how]` | resolve merge conflicts, with a hint if you like |
 
 ### Reviewing a pull request by hand
 

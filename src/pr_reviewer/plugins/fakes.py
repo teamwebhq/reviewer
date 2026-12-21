@@ -30,6 +30,7 @@ from pr_reviewer.domain import (
     CommitRef,
     ExecEvent,
     Finding,
+    Merge,
     Mergeability,
     Patch,
     Permission,
@@ -231,6 +232,7 @@ class FakeForge:
         self.acknowledged: list[CommentRef] = []
         self.resolved: set[ThreadRef] = set()
         self.pushes: list[tuple[PullRequestRef, list[Patch]]] = []
+        self.merges: list[tuple[PullRequestRef, Merge]] = []
         self.statuses: list[tuple[PullRequestRef, CheckStatus]] = []
         self._ids = itertools.count(1)
         self._sticky: dict[tuple[PullRequestRef, str], CommentRef] = {}
@@ -329,10 +331,14 @@ class FakeForge:
     async def resolve_thread(self, thread: ThreadRef) -> None:
         self.resolved.add(thread)
 
-    async def push(self, pr: PullRequest, patches: list[Patch]) -> CommitRef:
+    async def push(self, pr: PullRequest, patches: list[Patch]) -> list[CommitRef]:
         self.pushes.append((pr.ref, patches))
-        sha = hashlib.sha1("".join(p.mbox for p in patches).encode()).hexdigest()
-        return CommitRef(repo=pr.ref.repo, sha=sha)
+        shas = [hashlib.sha1(p.mbox.encode()).hexdigest() for p in patches]
+        return [CommitRef(repo=pr.ref.repo, sha=sha) for sha in shas]
+
+    async def push_merge(self, pr: PullRequest, merge: Merge) -> CommitRef:
+        self.merges.append((pr.ref, merge))
+        return CommitRef(repo=pr.ref.repo, sha=hashlib.sha1(merge.diff.encode()).hexdigest())
 
     async def mergeability(self, pr: PullRequestRef) -> Mergeability:
         return self.mergeable.get(pr, Mergeability.MERGEABLE)

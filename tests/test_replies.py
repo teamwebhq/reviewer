@@ -193,7 +193,7 @@ async def test_push_problems(
 ) -> None:
     push = forge.push
 
-    async def flaky(pr: PullRequest, patches: list[Patch]) -> CommitRef:
+    async def flaky(pr: PullRequest, patches: list[Patch]) -> list[CommitRef]:
         if errors:
             raise errors.pop(0)
         return await push(pr, patches)

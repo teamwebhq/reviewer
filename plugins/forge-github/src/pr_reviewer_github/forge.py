@@ -19,6 +19,7 @@ from pr_reviewer.domain import (
     CommentRef,
     CommitRef,
     Finding,
+    Merge,
     Mergeability,
     Patch,
     Permission,
@@ -37,7 +38,7 @@ from pr_reviewer.plugins import Capability, PluginError, UnsupportedOperation, W
 from pr_reviewer_github import setup, webhooks
 from pr_reviewer_github.api import ApiError, GitHubApi
 from pr_reviewer_github.diff import commentable_lines
-from pr_reviewer_github.git import Identity, push_patches
+from pr_reviewer_github.git import Identity, push_merge, push_patches
 
 log = logging.getLogger(__name__)
 MAX_BODY = 65_000  # GitHub's limit is 65,535 characters
@@ -481,20 +482,25 @@ class GitHubForge:
             self._identity = Identity(login, f"{user['id']}+{login}@{host}")
         return self._identity
 
-    async def push(self, pr: PullRequest, patches: list[Patch]) -> CommitRef:
+    async def _push_arguments(self, pr: PullRequest) -> dict[str, Any]:
         repo = pr.ref.repo
         if pr.is_fork:
             raise UnsupportedOperation(
                 f"{repo.full_name}#{pr.ref.number} comes from a fork, which a GitHub App "
                 "can't push to"
             )
-        token = await self._token(repo, "write")
-        sha = await push_patches(
-            self._git_url(repo),
-            token["token"],
-            branch=pr.head_branch,
-            expected_head=pr.head_sha,
-            patches=patches,
-            author=await self._author(repo),
-        )
-        return CommitRef(repo=repo, sha=sha)
+        return {
+            "url": self._git_url(repo),
+            "token": (await self._token(repo, "write"))["token"],
+            "branch": pr.head_branch,
+            "expected_head": pr.head_sha,
+            "author": await self._author(repo),
+        }
+
+    async def push(self, pr: PullRequest, patches: list[Patch]) -> list[CommitRef]:
+        shas = await push_patches(**await self._push_arguments(pr), patches=patches)
+        return [CommitRef(repo=pr.ref.repo, sha=sha) for sha in shas]
+
+    async def push_merge(self, pr: PullRequest, merge: Merge) -> CommitRef:
+        sha = await push_merge(**await self._push_arguments(pr), merge=merge)
+        return CommitRef(repo=pr.ref.repo, sha=sha)

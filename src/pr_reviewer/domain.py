@@ -120,6 +120,14 @@ class Patch(_Model):
     finding_id: str | None = None
 
 
+class Merge(_Model):
+    """A merge of the base branch into a pull request's branch, produced in a sandbox."""
+
+    message: str
+    base_sha: str
+    diff: str  # `git diff --binary --full-index` from the base commit to the merged result
+
+
 class Finding(_Model):
     id: str
     file: str

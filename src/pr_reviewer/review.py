@@ -265,7 +265,8 @@ class Reviewer:
     async def _run_agent(
         self, pr: PullRequest, policy: Policy, earlier: list[FindingRow]
     ) -> AgentResult:
-        lessons = await self._findings.dismissed_elsewhere(pr.ref)
+        learned = await self._findings.lessons(pr.ref.repo, besides=pr.ref.number)
+        lessons = [finding for finding, _ in learned]
         async with open_workspace(self._plugins, pr) as space:
             return await space.run_agent(
                 AgentTask(

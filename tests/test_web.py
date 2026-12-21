@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from pr_reviewer.app import create_app
 from pr_reviewer.config import Settings
+from pr_reviewer.db.models import FindingRow, ReviewRow
 from pr_reviewer.domain import RepoInfo, RepoRef
 from pr_reviewer.plugins.fakes import FakeAgent, FakeForge, FakeSandboxProvider, MemoryArtifactStore
 from pr_reviewer.plugins.interfaces import PluginError
@@ -158,3 +159,34 @@ def test_skills(client: TestClient) -> None:
     assert client.get("/skills/views").status_code == 404
     client.post("/skills", data={**form, "on_by_default": ""})
     assert '<option value="on" selected>' not in client.get(URL).text
+
+
+async def _dismissed(client: TestClient, repo: str) -> None:
+    async with client.app.state.sessions.begin() as session:  # type: ignore[attr-defined]
+        values = {"file": "a", "line": 1, "severity": 1, "confidence": 1, "category": "bug"}
+        finding = FindingRow(id=repo, title="Uses floats", body="b", status="dismissed", **values)
+        finding.dismissed_because = "prices are rounded later"
+        review = ReviewRow(forge="fake", repo=repo, number=4, head_sha="x", summary="s")
+        review.input_tokens = review.output_tokens = 0
+        review.findings = [finding]
+        session.add(review)
+
+
+def test_lessons_can_be_forgotten(client: TestClient) -> None:
+    lesson = "prices are rounded later"
+    for repo in ("acme/app", "acme/site"):
+        client.portal.call(_dismissed, client, repo)  # type: ignore[union-attr]
+    assert lesson in client.get(URL).text and "#4" in client.get(URL).text
+    client.post(URL, data={"forget": "acme/site"})  # another repository's
+    assert lesson in client.get("/repos/acme/site").text
+    assert lesson not in client.post(URL, data={"forget": "acme/app"}).text
+
+
+def test_pushing_settings(client: TestClient) -> None:
+    form = {"kinds": "bug", "autofix": "serious", "resolve_conflicts": "on"}
+    client.post("/defaults", data=form)
+    page = client.get(URL).text
+    assert "Now: Serious problems it is sure about" in page and "Now: On" in page
+    page = client.post(URL, data={"autofix": "off", "resolve_conflicts": "off"}).text
+    assert 'name="resolve_conflicts" value="off" checked' in page
+    assert 'name="autofix" value="off" checked' in page

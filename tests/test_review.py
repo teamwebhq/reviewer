@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from pr_reviewer.app import register_handlers
+from pr_reviewer.conflicts import Resolver
 from pr_reviewer.domain import (
     CheckState,
     Permission,
@@ -10,6 +11,7 @@ from pr_reviewer.domain import (
 )
 from pr_reviewer.events import CommandIssued, PullRequestChanged
 from pr_reviewer.findings import Findings
+from pr_reviewer.fixes import Fixer
 from pr_reviewer.jobs import JobQueue
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.replies import Replier
@@ -119,7 +121,15 @@ async def test_events_lead_to_reviews(
 ) -> None:
     queue = JobQueue(sessions)
     settings = ReviewSettingsStore(sessions)
-    register_handlers(queue, plugins, reviewer, Replier(sessions, plugins), settings)
+    register_handlers(
+        queue,
+        plugins,
+        reviewer,
+        Replier(sessions, plugins),
+        Fixer(sessions, plugins),
+        Resolver(sessions, plugins),
+        settings,
+    )
 
     async def deliver(event) -> int:
         before = len(forge.reviews)

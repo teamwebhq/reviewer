@@ -4,33 +4,25 @@ from __future__ import annotations
 
 import logging
 from enum import StrEnum
-from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pr_reviewer.db.models import FindingRow
 from pr_reviewer.domain import (
-    AgentTask,
     AgentTaskKind,
-    Patch,
     Permission,
-    PullRequest,
     ThreadComment,
 )
 from pr_reviewer.events import CommentReplied
 from pr_reviewer.findings import Findings
+from pr_reviewer.fixes import ATTEMPTS, cannot_push, conversation, make_fix, run_task
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
-from pr_reviewer.review_settings import Policy, ReviewSettingsStore
-from pr_reviewer.workspace import WORKDIR, Workspace, open_workspace
+from pr_reviewer.review_settings import ReviewSettingsStore
+from pr_reviewer.workspace import open_workspace
 
 log = logging.getLogger(__name__)
-FIX_ATTEMPTS = 2  # the second is for when someone pushes while we work
-
-
-class AgentFailed(Exception):
-    pass
 
 
 class Intent(StrEnum):
@@ -51,34 +43,6 @@ class Classification(BaseModel):
 
 class Answer(BaseModel):
     answer: str = Field(description="Your reply: at most 120 words")
-
-
-class Fix(BaseModel):
-    fixed: bool = Field(description="Whether you changed the code as asked")
-    commit_message: str = Field(
-        default="", description="A subject line of at most 72 characters, saying what changed"
-    )
-    explanation: str = Field(
-        description="One to three sentences for the thread: what you changed and how you checked "
-        "it, or why you changed nothing"
-    )
-
-
-def conversation(finding: FindingRow, thread: list[ThreadComment]) -> str:
-    text = f"""\
-<finding file="{finding.file}" line="{finding.line}">
-{finding.title}
-
-{finding.body}
-
-Suggested fix: {finding.proposed_fix or "(none)"}
-</finding>
-
-<thread>
-"""
-    for comment in thread[1:]:  # the first one is the finding
-        text += f"{'you' if comment.by_self else comment.author}: {comment.body}\n\n"
-    return text + "</thread>\n"
 
 
 def classify_prompt(event: CommentReplied, finding: FindingRow, thread: list[ThreadComment]) -> str:
@@ -103,22 +67,6 @@ The reply to classify, by {event.author}:
 {event.body}
 </reply>
 """
-
-
-def context(pr: PullRequest, merge_base: str, policy: Policy) -> str:
-    text = f"""\
-You review pull requests. This is about "{pr.title}" by {pr.author}, which is checked out in the
-current directory. See its changes with `git diff {merge_base} HEAD`.
-"""
-    if policy.instructions:
-        text += f"""
-Instructions from the people who run this reviewer:
-
-<instructions>
-{policy.instructions}
-</instructions>
-"""
-    return text
 
 
 def answer_prompt(event: CommentReplied, finding: FindingRow, thread: list[ThreadComment]) -> str:
@@ -151,13 +99,6 @@ Do what this reply by {event.author} asks. The rest of the thread is background:
 <reply>
 {event.body}
 </reply>
-
-Change only what this one fix needs, in the style of the code around it. Update or add a test if
-the repository has tests for this code. Run the relevant tests or a quick check if you can.
-
-Everything you leave in the working directory becomes one commit, so remove any files that don't
-belong in it. Don't commit or push yourself. If the problem is already gone, or the fix would be
-wrong, change nothing and explain.
 """
 
 
@@ -227,37 +168,15 @@ class Replier:
         except PluginError as exc:  # cosmetic: the reply says what happened
             log.warning("could not resolve a thread on %s: %s", event.comment.pr, exc)
 
-    async def _run(
-        self,
-        space: Workspace,
-        pr: PullRequest,
-        kind: AgentTaskKind,
-        prompt: str,
-        schema: dict[str, Any],
-    ) -> dict[str, Any]:
-        policy = await self._settings.policy(pr.ref.repo)
-        result = await space.run_agent(
-            AgentTask(
-                kind=kind,
-                workdir=WORKDIR,
-                prompt=context(pr, space.merge_base, policy) + prompt,
-                output_schema=schema,
-                skills=policy.skills,
-                allow_edits=kind is AgentTaskKind.FIX,
-            )
-        )
-        if not result.ok or result.output is None:
-            raise AgentFailed(result.error or "the agent failed")
-        return result.output
-
     async def _answer(
         self, event: CommentReplied, finding: FindingRow, thread: list[ThreadComment]
     ) -> None:
         pr = await self._plugins.forge.get_pull_request(event.comment.pr)
         async with open_workspace(self._plugins, pr) as space:
             prompt = answer_prompt(event, finding, thread)
-            output = await self._run(
-                space, pr, AgentTaskKind.ANSWER, prompt, Answer.model_json_schema()
+            policy = await self._settings.policy(pr.ref.repo)
+            output = await run_task(
+                space, pr, policy, AgentTaskKind.ANSWER, prompt, Answer.model_json_schema()
             )
         await self._plugins.forge.reply(event.comment, Answer.model_validate(output).answer)
 
@@ -265,23 +184,25 @@ class Replier:
         self, event: CommentReplied, finding: FindingRow, thread: list[ThreadComment]
     ) -> None:
         forge = self._plugins.forge
-        for attempt in range(1, FIX_ATTEMPTS + 1):
+        for attempt in range(1, ATTEMPTS + 1):
             pr = await forge.get_pull_request(event.comment.pr)
-            problem = "it is closed" if not pr.is_open else "it comes from a fork"
-            if not pr.is_open or pr.is_fork:
+            if problem := cannot_push(pr):
                 await forge.reply(
                     event.comment, f"I can't push a fix to this pull request, because {problem}."
                 )
                 return
-            fix, patch = await self._make_fix(event, finding, thread, pr)
+            policy = await self._settings.policy(pr.ref.repo)
+            async with open_workspace(self._plugins, pr) as space:
+                prompt = fix_prompt(event, finding, thread)
+                fix, patch = await make_fix(space, pr, policy, finding, prompt)
             if patch is None:
                 await forge.reply(event.comment, fix.explanation)
                 return
             try:
-                commit = await forge.push(pr, [patch])
+                [commit] = await forge.push(pr, [patch])
                 break
             except HeadMoved:
-                if attempt == FIX_ATTEMPTS:
+                if attempt == ATTEMPTS:
                     await forge.reply(
                         event.comment,
                         "The branch keeps moving while I work on this. Reply again when it has "
@@ -293,42 +214,7 @@ class Replier:
                 await forge.reply(event.comment, f"I couldn't push the fix: {exc}.")
                 return
 
-        # The new head gets no review of its own, so its check carries over what is known.
-        covered = await self._findings.covers(pr)
         await self._findings.mark_fixed(finding, commit.sha)
+        await self._findings.carry_over(forge, pr, commit.sha)
         await forge.reply(event.comment, f"Fixed in {commit.sha}. {fix.explanation}")
         await self._resolve(event)
-        if covered:
-            head = pr.model_copy(update={"head_sha": commit.sha})
-            await forge.set_status(head, await self._findings.check_status(pr.ref))
-
-    async def _make_fix(
-        self,
-        event: CommentReplied,
-        finding: FindingRow,
-        thread: list[ThreadComment],
-        pr: PullRequest,
-    ) -> tuple[Fix, Patch | None]:
-        async with open_workspace(self._plugins, pr) as space:
-            prompt = fix_prompt(event, finding, thread)
-            output = await self._run(space, pr, AgentTaskKind.FIX, prompt, Fix.model_json_schema())
-            try:
-                fix = Fix.model_validate(output)
-            except ValidationError as exc:
-                raise AgentFailed(f"the agent's answer doesn't fit the schema: {exc}") from exc
-            if not fix.fixed:
-                return fix, None
-            message = fix.commit_message.strip() or f"Fix: {finding.title}"
-            await space.write_file("message", message.encode())
-            # One commit, whatever the agent did to the index or committed by itself.
-            await space.execute(
-                f"cd {WORKDIR} && git reset -q --soft {pr.head_sha} && git add -A && "
-                "if git diff --cached --quiet; then : >../patch; else "
-                "git -c user.name=reviewer -c user.email=reviewer@localhost "
-                "commit -q --no-verify --no-gpg-sign -F ../message && "
-                "git format-patch -1 --binary --stdout >../patch; fi"
-            )
-            mbox = (await space.read_file("patch")).decode(errors="surrogateescape")
-        if not mbox:
-            raise AgentFailed("the agent says it fixed the problem, but it changed nothing")
-        return fix, Patch(message=message, mbox=mbox, finding_id=finding.id)

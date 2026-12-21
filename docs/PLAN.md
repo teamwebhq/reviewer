@@ -410,7 +410,7 @@ Claude gets the diff, every projection diff and the screenshot diffs, and writes
 - **Private App:** it can only be installed on the account that owns it. Making it public would let strangers install it and spend your Claude credit, so covering several orgs needs an allow-list first.
 - **Findings off the diff:** GitHub rejects a whole review if one comment is on a line outside the diff. Those findings go on the file instead, or into the conversation if the PR doesn't touch the file.
 - **Pushing:** patches are applied straight to git's index in a temporary bare clone, so PR content is never checked out in the control plane. Pushes to forks aren't possible for an App; those PRs get comments only.
-- **Merge commits:** a `git format-patch` patch can't represent one, so the conflict flow (milestone 5) needs another way to hand its commit over, such as a git bundle.
+- **Merge commits:** a `git format-patch` patch can't represent one. So for conflicts the sandbox hands over the diff from the base commit to the merged result, and the forge plugin builds the merge commit from that.
 
 ## Repository layout
 
