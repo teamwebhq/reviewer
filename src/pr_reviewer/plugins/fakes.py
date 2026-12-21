@@ -228,6 +228,7 @@ class FakeForge:
         self.pushes: list[tuple[PullRequestRef, list[Patch]]] = []
         self.statuses: list[tuple[PullRequestRef, CheckStatus]] = []
         self._ids = itertools.count(1)
+        self._sticky: dict[tuple[PullRequestRef, str], CommentRef] = {}
 
     def setup_steps(self) -> list[SetupStep]:
         return [
@@ -295,7 +296,9 @@ class FakeForge:
     async def comment(
         self, pr: PullRequestRef, body: str, *, sticky_key: str | None = None
     ) -> CommentRef:
-        ref = self._comment_ref(pr, threaded=False)
+        ref = self._sticky.get((pr, sticky_key or "")) or self._comment_ref(pr, threaded=False)
+        if sticky_key:
+            self._sticky[(pr, sticky_key)] = ref
         self.comments.append((ref, body))
         return ref
 

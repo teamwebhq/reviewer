@@ -49,6 +49,15 @@ class ForgeConformance:
         if Capability.THREAD_RESOLVE in forge.capabilities and original.thread:
             await forge.resolve_thread(original.thread)
 
+    async def test_sticky_comments_are_edited_in_place(
+        self, forge: Forge, pull_request: PullRequest
+    ) -> None:
+        first = await forge.comment(pull_request.ref, "one", sticky_key="conformance")
+        second = await forge.comment(pull_request.ref, "two", sticky_key="conformance")
+        other = await forge.comment(pull_request.ref, "three")
+        assert second == first
+        assert other != first
+
     async def test_get_pull_request_round_trips(
         self, forge: Forge, pull_request: PullRequest
     ) -> None:

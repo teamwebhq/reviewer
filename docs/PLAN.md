@@ -148,8 +148,8 @@ Chosen as the first sandbox plugin after comparing Railway, Fly Sprites, Cloudfl
   - file read/write;
   - checkpoint, fork, destroy;
   - domains, set at creation.
-- **A dedicated, empty Railway environment for sandboxes** (`pr-sandboxes`). Public preview domains require `PRIVATE` network mode, which would otherwise expose the environment's private network to untrusted PR code. With no services in that environment, there is nothing to reach.
-- **Railway token:** a project token scoped to `pr-sandboxes`. IaC can't create tokens, so the plugin's setup step asks you to paste one, with a deep link to the right page.
+- **A dedicated, empty Railway environment for sandboxes** (`sandboxes`). Public preview domains require `PRIVATE` network mode, which would otherwise expose the environment's private network to untrusted PR code. With no services in that environment, there is nothing to reach.
+- **Railway token:** a project token scoped to `sandboxes`. IaC can't create tokens, so the plugin's setup step asks you to paste one, with a deep link to the right page.
 - **Sizes:** set per repo in `.reviewer.yml` (`environment.resources: {cpu, memory_gb}`), capped by the user's plan. Hobby or above is needed; the free tier (2 vCPU / 2 GB, 5-min idle) is too small.
 - **Reaper:** every sandbox is labelled with its run id. Railway has no sandbox names or labels, so the plugin keeps them in a file inside the sandbox and `list` never returns a sandbox without one. Anything older than its job plus TTL is destroyed by a periodic task, so a crash never leaves sandboxes running and billing.
 - **`docker exec`:** a reported Railway bug made it enter the wrong filesystem. It did not reproduce in the spike (2026-12-21): exec-based healthchecks, `service_healthy` and `compose exec -T` all worked. The [fallback mitigations](sandbox-providers.md#if-docker-exec-stays-broken-on-a-provider) are not being built unless it comes back.
@@ -174,7 +174,7 @@ PR code is untrusted, so it runs only in the sandbox.
 | `reviewer` service | built from this repo's Dockerfile; 1 replica; healthcheck `/healthz`; volume at `/data` (SQLite) |
 | `artifacts` bucket | screenshots, logs, projection snapshots, Litestream backups |
 | generated secrets | `SECRET_KEY`, `ENCRYPTION_KEY`: `secret(64)`, sealed, generated on first apply and kept afterwards |
-| `pr-sandboxes` environment | no resources at all, only a home for sandboxes |
+| `sandboxes` environment | no resources at all, only a home for sandboxes |
 
 The GitHub App credentials, the Claude credential and the Railway token are **not** env vars. The setup wizard collects them and stores them encrypted in SQLite, so the IaC file never has to `preserve()` user-entered secrets, and nothing has to be pasted into the Railway dashboard.
 
@@ -185,7 +185,7 @@ Sketch, built from the option names in Railway's TypeScript IaC reference. The e
 import { defineRailway, project, service, volume, bucket, github } from "railway/iac";
 
 export default defineRailway((ctx) => {
-  if (ctx.isEnvironment("pr-sandboxes")) return project("pr-reviewer", { resources: [] }); // deliberately empty
+  if (ctx.isEnvironment("sandboxes")) return project("pr-reviewer", { resources: [] }); // deliberately empty
 
   const data = volume("reviewer-data", { sizeMB: 5120 });
   const artifacts = bucket("reviewer-artifacts");
@@ -214,7 +214,7 @@ export default defineRailway((ctx) => {
 ```
 railway login
 railway init --name pr-reviewer            # new project in your workspace
-railway environment new pr-sandboxes
+railway environment new sandboxes
 railway config apply --yes                  # creates service, volume, bucket, secrets
 railway domain --service reviewer           # generated domains aren't managed by IaC
 open https://<domain>/setup                 # wizard: GitHub App (manifest flow), Claude credential, Railway token
@@ -445,6 +445,10 @@ Claude gets the diff, every projection diff and the screenshot diffs, and writes
 
 - **Permissions:** Contents (read/write), Pull requests (read/write), Issues (read/write), Checks (read/write), Metadata (read). User-to-server OAuth for the web view.
 - **Events:** `pull_request`, `pull_request_review_comment`, `pull_request_review`, `issue_comment`, `push`.
+- **Private App:** it can only be installed on the account that owns it. Making it public would let strangers install it and spend your Claude credit, so covering several orgs needs an allow-list first.
+- **Findings off the diff:** GitHub rejects a whole review if one comment is on a line outside the diff. Those findings go on the file instead, or into the conversation if the PR doesn't touch the file.
+- **Pushing:** patches are applied straight to git's index in a temporary bare clone, so PR content is never checked out in the control plane. Pushes to forks aren't possible for an App; those PRs get comments only.
+- **Merge commits:** a `git format-patch` patch can't represent one, so the conflict flow (milestone 5) needs another way to hand its commit over, such as a git bundle.
 
 ## Repository layout
 

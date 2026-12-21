@@ -1,0 +1,24 @@
+[project]
+name = "pr-reviewer-github"
+version = "0.1.0"
+description = "GitHub plugin for pr-reviewer: webhooks, reviews, check runs and pushes as a GitHub App."
+license = "MIT"
+requires-python = ">=3.14"
+dependencies = [
+    "pr-reviewer",
+    "httpx>=0.28",
+    "githubkit[auth-app]>=0.18,<0.19",
+]
+
+[project.entry-points."pr_reviewer.forges"]
+github = "pr_reviewer_github:GitHubForge"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pr_reviewer_github"]
+
+[tool.uv.sources]
+pr-reviewer = { workspace = true }

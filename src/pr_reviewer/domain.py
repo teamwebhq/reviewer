@@ -198,6 +198,7 @@ class SetupField(_Model):
     name: str
     label: str
     secret: bool = True
+    required: bool = True
     help: str = ""
     help_url: str | None = None
 
@@ -209,4 +210,19 @@ class SetupStep(_Model):
     id: str
     title: str
     fields: list[SetupField] = []
-    redirect_flow: bool = False  # e.g. GitHub App Manifest flow
+    # The step finishes on another site (e.g. GitHub's App Manifest flow). The plugin must
+    # implement `RedirectSetup`; the fields are inputs to the redirect and aren't stored.
+    redirect_flow: bool = False
+
+
+class SetupRedirect(_Model):
+    """A form the installer's browser POSTs to another site."""
+
+    url: str
+    fields: dict[str, str] = {}
+
+
+class SetupResult(_Model):
+    options: dict[str, str]  # stored encrypted, and passed to the plugin from now on
+    message: str = ""
+    next_url: str | None = None  # where the installer should go next, if anywhere

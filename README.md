@@ -9,7 +9,7 @@ A self-hosted pull request reviewer driven by a coding agent. Everything platfor
 
 v1 targets GitHub, Railway Sandboxes and Claude Code. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
-**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. Reviews and the GitHub and Claude plugins come in the next milestones.
+**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard are written, and tested against a fake GitHub API. Reviews and the Claude plugin come next.
 
 ## Layout
 
@@ -20,6 +20,8 @@ src/pr_reviewer/
   db/                    SQLite (WAL) + Alembic migrations
   jobs.py                durable job queue on SQLite
   app.py                 FastAPI control plane (webhooks, health)
+  setup.py               setup wizard; plugin_settings.py stores its answers encrypted
+plugins/forge-github/    GitHub plugin: webhooks, reviews, check runs, pushes
 plugins/sandbox-railway/ TypeScript sandbox plugin, run out of process over JSON-RPC
 tests/conformance/       suites every plugin of a kind must pass
 ```
@@ -35,13 +37,24 @@ uv run pytest
 uv run pr-reviewer            # http://localhost:8000/healthz
 ```
 
+### Connecting GitHub
+
+```sh
+export ENCRYPTION_KEY=$(openssl rand -hex 32)   # keep it: saved settings can't be read without it
+FORGE=github uv run pr-reviewer
+```
+
+Open the setup link printed in the log and create the GitHub App there. Its private key goes straight into the reviewer's database, encrypted. On a public address, set `PUBLIC_URL` so that GitHub can send webhooks. An App created from a local address has no webhook.
+
+The live tests use that App on a throwaway repository: `PR_REVIEWER_TEST_GITHUB_REPO=owner/name uv run pytest plugins/forge-github`.
+
 ## Plugins
 
 Choose one plugin per kind with `FORGE`, `SANDBOX`, `AGENT` and `STORE`. Each value is either:
 - a registered entry-point name (`fake`, `railway`, …), or
 - `exec:<command>` for an out-of-process plugin speaking the JSON-RPC protocol described in `src/pr_reviewer/plugins/external.py`.
 
-Plugin options come from `PLUGIN_<KIND>_<OPTION>` env vars.
+Plugin options come from the setup wizard at `/setup`. `PLUGIN_<KIND>_<OPTION>` env vars override them.
 
 Python plugins register under the entry-point groups `pr_reviewer.forges`, `pr_reviewer.sandboxes`, `pr_reviewer.agents` and `pr_reviewer.stores`. To check a plugin, subclass the matching suite in `tests/conformance`.
 

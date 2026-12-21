@@ -17,8 +17,10 @@ from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
 from pr_reviewer.db.models import WebhookDelivery
 from pr_reviewer.events import ForgeEvent
 from pr_reviewer.jobs import JobQueue
+from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import WebhookRejected
 from pr_reviewer.plugins.loader import KINDS, Plugins, load_all
+from pr_reviewer.setup import SetupWizard
 
 log = logging.getLogger(__name__)
 _event = TypeAdapter(ForgeEvent)
@@ -47,10 +49,19 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         await asyncio.to_thread(run_migrations, settings.database_path)
         engine = make_engine(settings.database_path)
         sessions = make_sessionmaker(engine)
+        selected = {kind: getattr(settings, kind) for kind in KINDS}
+        store = PluginSettings(sessions, settings.encryption_key)
         loaded = plugins or await load_all(
-            {kind: getattr(settings, kind) for kind in KINDS},
-            {kind: settings.plugin_options(kind) for kind in KINDS},
+            selected,
+            {  # env vars win over what the setup wizard saved
+                kind: {**await store.get(kind, name), **settings.plugin_options(kind)}
+                for kind, name in selected.items()
+            },
         )
+        wizard = SetupWizard(settings, store, loaded)
+        app.include_router(wizard.router())
+        app.state.wizard = wizard
+        wizard.announce()
         queue = JobQueue(sessions, concurrency=settings.worker_concurrency)
         register_handlers(queue, loaded)
         app.state.settings = settings

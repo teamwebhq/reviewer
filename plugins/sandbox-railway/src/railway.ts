@@ -55,11 +55,11 @@ export class RailwayBackend implements Backend {
         fields: [
           {
             name: "token",
-            label: "Project token for the pr-sandboxes environment",
+            label: "Project token for the sandboxes environment",
             secret: true,
             help:
               "Railway dashboard → your project → Settings → Tokens → create a token scoped to " +
-              "pr-sandboxes. Sandboxes are created in the token's environment, so keep that " +
+              "the sandboxes environment. Sandboxes are created in the token's environment, so keep that " +
               "environment empty of services.",
             help_url: "https://docs.railway.com/integrations/api#project-token",
           },

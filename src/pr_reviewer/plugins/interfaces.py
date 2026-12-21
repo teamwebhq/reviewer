@@ -27,6 +27,8 @@ from pr_reviewer.domain import (
     RepoRef,
     Resources,
     Sandbox,
+    SetupRedirect,
+    SetupResult,
     SetupStep,
     SnapshotRef,
     ThreadRef,
@@ -43,6 +45,10 @@ class UnsupportedOperation(PluginError):
     """The plugin does not have the capability needed for this operation."""
 
 
+class HeadMoved(PluginError):
+    """The pull request's branch has commits newer than the ones this work was based on."""
+
+
 class WebhookRejected(PluginError):
     """A webhook failed verification or is not something the forge plugin understands."""
 
@@ -55,6 +61,25 @@ class Plugin(Protocol):
     def setup_steps(self) -> list[SetupStep]: ...
 
     async def aclose(self) -> None: ...
+
+
+@runtime_checkable
+class RedirectSetup(Protocol):
+    """Implemented by plugins that have a setup step with `redirect_flow`."""
+
+    def setup_redirect(
+        self,
+        step_id: str,
+        values: Mapping[str, str],
+        *,
+        base_url: str,
+        callback_url: str,
+        state: str,
+    ) -> SetupRedirect:
+        """Where to send the installer. The other site must return `state` to `callback_url`."""
+        ...
+
+    async def finish_setup(self, step_id: str, params: Mapping[str, str]) -> SetupResult: ...
 
 
 @runtime_checkable
@@ -74,18 +99,25 @@ class Forge(Plugin, Protocol):
     async def post_review(
         self, pr: PullRequest, summary: str, findings: list[Finding]
     ) -> dict[str, CommentRef]:
-        """Post findings as one review. Returns finding id -> comment."""
+        """Post findings as one review. Returns finding id -> comment. A finding the forge
+        can't anchor to the diff is posted without a thread, never dropped."""
         ...
 
     async def reply(self, to: CommentRef, body: str) -> CommentRef: ...
 
     async def comment(
         self, pr: PullRequestRef, body: str, *, sticky_key: str | None = None
-    ) -> CommentRef: ...
+    ) -> CommentRef:
+        """Comment on the pull request itself. With a `sticky_key`, edit the earlier comment
+        that has the same key, if there is one."""
+        ...
 
     async def resolve_thread(self, thread: ThreadRef) -> None: ...
 
-    async def push(self, pr: PullRequest, patches: list[Patch]) -> CommitRef: ...
+    async def push(self, pr: PullRequest, patches: list[Patch]) -> CommitRef:
+        """Add one commit per patch on top of `pr.head_sha`, never forcing. Raises `HeadMoved`
+        if the branch has moved on, and `UnsupportedOperation` if it can't be pushed to."""
+        ...
 
     async def mergeability(self, pr: PullRequestRef) -> Mergeability: ...
 

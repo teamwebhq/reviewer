@@ -14,6 +14,7 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.36",
     "aiosqlite>=0.20",
     "alembic>=1.14",
+    "cryptography>=51.0.1",
 ]
 
 [project.scripts]
@@ -35,6 +36,7 @@ memory = "pr_reviewer.plugins.fakes:MemoryArtifactStore"
 
 [dependency-groups]
 dev = [
+    "pr-reviewer-github",
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
     "httpx>=0.28",
@@ -51,7 +53,8 @@ packages = ["src/pr_reviewer"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["tests"]
+testpaths = ["tests", "plugins/forge-github/tests"]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
@@ -59,3 +62,9 @@ target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.uv.workspace]
+members = ["plugins/forge-github"]
+
+[tool.uv.sources]
+pr-reviewer-github = { workspace = true }

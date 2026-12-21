@@ -6,6 +6,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEV_ENCRYPTION_KEY = "dev-only-encryption-key"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", env_file=".env", extra="ignore")
@@ -20,7 +22,12 @@ class Settings(BaseSettings):
     store: str = "memory"
 
     secret_key: str = "dev-only-secret-key"
-    encryption_key: str = "dev-only-encryption-key"
+    encryption_key: str = DEV_ENCRYPTION_KEY
+
+    # Where this deployment is reached from outside. Defaults to the address of the request.
+    public_url: str | None = None
+    # Opens /setup. When unset, a new one is made at each start and printed in the log.
+    setup_token: str | None = None
 
     worker_concurrency: int = 4
     start_worker: bool = True
