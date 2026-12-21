@@ -9,7 +9,7 @@ A self-hosted pull request reviewer driven by a coding agent. Everything platfor
 
 v1 targets GitHub, Railway Sandboxes and Claude Code. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
-**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. Webhooks have only been tested with sample payloads. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end. Replies, fixes and deployment come next.
+**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. Webhooks have only been tested with sample payloads. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end. It deploys to Railway. Replies and fixes come next.
 
 ## Layout
 
@@ -27,6 +27,10 @@ plugins/agent-claude/    Claude Code plugin
 plugins/sandbox-railway/ TypeScript sandbox plugin, run out of process over JSON-RPC
 tests/conformance/       suites every plugin of a kind must pass
 ```
+
+## Deployment
+
+See [deploy/railway](deploy/railway/README.md).
 
 ## Development
 

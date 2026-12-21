@@ -180,47 +180,7 @@ PR code still runs only in the sandbox:
 
 The GitHub App credentials, the Claude credential and the Railway token are **not** env vars. The setup wizard collects them and stores them encrypted in SQLite, so the IaC file never has to `preserve()` user-entered secrets, and nothing has to be pasted into the Railway dashboard.
 
-Sketch, built from the option names in Railway's TypeScript IaC reference. The exact function signatures, and how the bucket's credentials are referenced, are confirmed in milestone 1:
-
-```ts
-// .railway/railway.ts
-import { defineRailway, project, service, volume, bucket, github } from "railway/iac";
-
-export default defineRailway((ctx) => {
-  if (ctx.isEnvironment("sandboxes")) return project("pr-reviewer", { resources: [] }); // deliberately empty
-
-  const data = volume("reviewer-data", { sizeMB: 5120 });
-  const artifacts = bucket("reviewer-artifacts");
-  const reviewer = service("reviewer", {
-    source: github("<org>/pr-reviewer", { branch: "release" }),
-    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
-    volumeMounts: { "/data": data },
-    healthcheck: "/healthz",
-    replicas: 1,
-    env: {
-      DATABASE_PATH: "/data/reviewer.db",
-      FORGE: "github", SANDBOX: "railway", AGENT: "claude", STORE: "s3",
-      SECRET_KEY: { generator: "${{secret(64)}}", isSealed: true },
-      ENCRYPTION_KEY: { generator: "${{secret(64)}}", isSealed: true },
-      // bucket credentials wired by reference to `artifacts`
-    },
-  });
-  return project("pr-reviewer", { resources: [reviewer, data, artifacts] });
-});
-```
-
-### Install flow
-
-`deploy/railway/install.sh` wraps the Railway CLI. Since Railway tooling is TypeScript, this could also be an `npx` installer:
-
-```
-railway login
-railway init --name pr-reviewer            # new project in your workspace
-railway environment new sandboxes
-railway config apply --yes                  # creates service, volume, bucket, secrets
-railway domain --service reviewer           # generated domains aren't managed by IaC
-open https://<domain>/setup                 # wizard: GitHub App (manifest flow), Claude credential, Railway token
-```
+The file is [`deploy/railway/railway.ts`](../deploy/railway/railway.ts), and the steps are in [its README](../deploy/railway/README.md). The bucket arrives with the artifact store. The code is uploaded with `railway up`; a published image or a GitHub source can replace that at the open-source launch.
 
 - **Upgrades:** `git pull && railway config apply`. Database migrations run at app start, not as a pre-deploy step, because the volume must be mounted for SQLite.
 - **One-click "Deploy on Railway" button:** Railway's IaC docs don't cover templates. We'll check whether a template can be produced from an IaC project. If it can, the button becomes the easiest path, with IaC still the source of truth. Until then, the 5-line install is the supported path.
