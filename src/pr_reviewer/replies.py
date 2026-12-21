@@ -17,9 +17,10 @@ from pr_reviewer.domain import (
 from pr_reviewer.environment import Environments
 from pr_reviewer.events import CommentReplied
 from pr_reviewer.findings import Findings
-from pr_reviewer.fixes import ATTEMPTS, cannot_push, conversation, make_fix, run_task
+from pr_reviewer.fixes import ATTEMPTS, app_note, cannot_push, conversation, make_fix, run_task
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.reports import Reports
 from pr_reviewer.review_settings import ReviewSettingsStore
 
 log = logging.getLogger(__name__)
@@ -107,6 +108,7 @@ class Replier:
         self._plugins = plugins
         self._environments = Environments(sessions, plugins)
         self._findings = Findings(sessions)
+        self._reports = Reports(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
     async def handle(self, event: CommentReplied) -> None:
@@ -155,6 +157,8 @@ class Replier:
 
     async def _dismiss(self, event: CommentReplied, finding: FindingRow, reason: str) -> None:
         await self._findings.dismiss(finding, reason)
+        said = f"{event.author} dismissed: {finding.title}."
+        await self._reports.log(event.comment.pr, f"{said} {reason}".strip())
         note = f" Noted for later reviews of this repository: {reason}" if reason else ""
         await self._plugins.forge.reply(event.comment, f"Dismissed.{note}")
         await self._resolve(event)
@@ -180,6 +184,8 @@ class Replier:
                 app, pr, policy, AgentTaskKind.ANSWER, prompt, Answer.model_json_schema()
             )
         await self._plugins.forge.reply(event.comment, Answer.model_validate(output).answer)
+        said = f"Answered {event.author} about: {finding.title}"
+        await self._reports.log(event.comment.pr, said)
 
     async def _fix(
         self, event: CommentReplied, finding: FindingRow, thread: list[ThreadComment]
@@ -217,6 +223,8 @@ class Replier:
                 return
 
         await self._findings.mark_fixed(finding, commit.sha)
+        did = f"Fixed in {commit.sha[:7]}, as {event.author} asked: {finding.title}."
+        await self._reports.log(event.comment.pr, f"{did} {app_note(fix)}")
         await self._findings.carry_over(forge, pr, commit.sha)
         await forge.reply(event.comment, f"Fixed in {commit.sha}. {fix.explanation}")
         await self._resolve(event)

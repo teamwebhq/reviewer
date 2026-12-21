@@ -21,7 +21,8 @@ src/pr_reviewer/
   jobs.py                durable job queue on SQLite
   review.py              the review flow; replies.py, fixes.py and conflicts.py act on it
   repo_config.py         `.reviewer.yml`; environment.py sets the app up and starts it
-  app_check.py           screenshots before and after
+  app_check.py           screenshots before and after; explain.py explains and explores
+  reports.py             what the report page shows; projections.py reads the structure
   app.py                 FastAPI control plane (webhooks, health)
   review_settings.py     which repositories to review and how, and skills
   web/                   settings pages and setup wizard; plugin_settings.py encrypts secrets
@@ -123,6 +124,34 @@ Everything is optional. Commands run in the root of the checkout, in a sandbox w
 GitHub has to fetch the pictures, so they need `PUBLIC_URL`, and anyone who has a picture's address can open it. The addresses are random. They are kept in the `artifacts` folder next to the database, and aren't deleted yet.
 
 A repository's page in the web UI shows whether setup worked, and lets you have it run again.
+
+### The report
+
+Every reviewed pull request gets one comment that links to its report:
+
+- **The change explained:** a guided tour, step by step and next to the code it is about, with what is worth checking yourself.
+- **Findings**, and what became of them.
+- **How it looks:** the pages before and after.
+- **Trying it out:** the agent uses the running app in a browser like a user would, and shows what it did.
+- **Interface ideas** from doing that. They never become comments on the pull request.
+- **Structure:** what changed in dependencies, services, environment variables, routes and tables.
+- **What I did:** everything the reviewer did, with times.
+
+The explanation and the browser session are extra agent runs, and start after the review. Switch each off under **Report**, in Defaults or per repository. A fix that the reviewer pushes doesn't make a new report: the page says which commit each part is about.
+
+The report has no sign-in. **Anyone with the address can read it, code included.** The address is random and only posted on the pull request.
+
+Dependencies, services and environment variables are read from the files of any repository. For more, add to `.reviewer.yml`:
+
+```yaml
+projections:
+  sql-schema: { engine: mysql, command: docker compose exec -T db mariadb -N -B -uapp -papp app }
+  flask-routes: { command: docker compose run --rm -T web flask routes }
+  custom:
+    - { name: Feature flags, command: docker compose run --rm -T web ./flags --json }
+```
+
+`sql-schema` also takes `postgres`, with a command such as `psql -At -F $'\\t' …`. It gets SQL on stdin and must print rows with tabs between the columns. A custom command prints `{"entities": [{"key": "new-checkout", "attrs": {"default": "off"}}]}`. All of them run on the code before and after, and the report shows the differences.
 
 ### Commands
 

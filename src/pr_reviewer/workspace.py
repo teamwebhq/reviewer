@@ -106,6 +106,11 @@ class Workspace:
     async def write_file(self, path: str, data: bytes) -> None:
         await self.plugins.sandbox.write_file(self.sandbox, path, data)
 
+    async def show(self, commit: str, path: str) -> str:
+        """What a file has at some commit."""
+        shown = await self.execute(f"cd {WORKDIR} && git show {shlex.quote(f'{commit}:{path}')}")
+        return shown.stdout
+
     async def check_out(self, commit: str) -> None:
         """Go to another commit, and leave the pull request's branch where it is."""
         await self.execute(f"cd {WORKDIR} && git checkout -qf --detach {commit}")

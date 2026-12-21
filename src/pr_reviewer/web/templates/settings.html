@@ -18,6 +18,7 @@
 <nav class="sections" aria-label="Settings">
 <a href="#review">Review</a>
 <a href="#changes">Fixes and conflicts</a>
+<a href="#report">Report</a>
 <a href="#instructions">Instructions</a>
 {% if is_repo %}
 <a href="#skills">Skills</a>
@@ -82,6 +83,30 @@ sure how, it comments instead.</p>
 </fieldset>
 <p class="muted wide">People who can push may always ask, whatever you choose here: with
 <code>/reviewer fix</code> or <code>/reviewer resolve</code> on the pull request, or in a reply.</p>
+</section>
+
+<section id="report" class="columns">
+<fieldset><legend>Explain the change</legend>
+<p class="muted">A guided tour of the change for the person who reviews it, step by step and next to the code.</p>
+{% if is_repo %}
+<label class="choice"><input type="radio" name="explain" value=""{% if own.explain is none %} checked{% endif %}>
+<span>Follow the defaults<small>Now: {{ "Off" if defaults.explain is false else "On" }}</small></span></label>
+{% endif %}
+<label class="choice"><input type="radio" name="explain" value="on"{% if own.explain or (not is_repo and own.explain is none) %} checked{% endif %}><span>On</span></label>
+<label class="choice"><input type="radio" name="explain" value="off"{% if own.explain is false %} checked{% endif %}><span>Off</span></label>
+</fieldset>
+
+<fieldset><legend>Try out the app</legend>
+<p class="muted">Uses the running app in a browser like a user would, and suggests improvements to the interface. Needs a <code>.reviewer.yml</code> with a preview port.</p>
+{% if is_repo %}
+<label class="choice"><input type="radio" name="explore" value=""{% if own.explore is none %} checked{% endif %}>
+<span>Follow the defaults<small>Now: {{ "Off" if defaults.explore is false else "On" }}</small></span></label>
+{% endif %}
+<label class="choice"><input type="radio" name="explore" value="on"{% if own.explore or (not is_repo and own.explore is none) %} checked{% endif %}><span>On</span></label>
+<label class="choice"><input type="radio" name="explore" value="off"{% if own.explore is false %} checked{% endif %}><span>Off</span></label>
+</fieldset>
+<p class="muted wide">Both go on the report that every reviewed pull request links to, not in comments.
+Each is an extra agent run per review.</p>
 </section>
 
 <section id="instructions">

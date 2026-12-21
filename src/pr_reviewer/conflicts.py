@@ -14,6 +14,7 @@ from pr_reviewer.findings import Findings
 from pr_reviewer.fixes import ATTEMPTS, AgentFailed, cannot_push, run_task
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.reports import Reports
 from pr_reviewer.review_settings import Policy, ReviewSettingsStore
 from pr_reviewer.workspace import IDENTITY, WORKDIR
 
@@ -61,6 +62,7 @@ class Resolver:
         self._plugins = plugins
         self._environments = Environments(sessions, plugins)
         self._findings = Findings(sessions)
+        self._reports = Reports(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
     async def resolve(self, ref: PullRequestRef, *, asked: bool = False, hint: str = "") -> None:
@@ -98,6 +100,8 @@ class Resolver:
                 return
 
     async def _say(self, pr: PullRequest, problem: str) -> None:
+        what = f"Couldn't resolve the conflicts with {pr.base_branch}"
+        await self._reports.log(pr.ref, what)
         await self._plugins.forge.comment(
             pr.ref,
             f"This branch conflicts with `{pr.base_branch}`, and I couldn't resolve that. "
@@ -158,6 +162,7 @@ class Resolver:
                     return
 
         listed = ", ".join(f"`{f}`" for f in files)
+        what = f"the conflicts with {pr.base_branch}"
         message = f"Merge branch '{pr.base_branch}' into {pr.head_branch}\n\nConflicts:\n"
         message += "".join(f"\t{f}\n" for f in files)
         try:
@@ -168,6 +173,7 @@ class Resolver:
             await self._say(pr, f"I couldn't push the merge: {exc}.")
             return
         await self._findings.carry_over(self._plugins.forge, pr, commit.sha)
+        await self._reports.log(pr.ref, f"Resolved {what} in {commit.sha[:7]}")
         await self._plugins.forge.comment(
             pr.ref,
             f"I merged `{pr.base_branch}` in {commit.sha} and resolved the conflicts in {listed}. "

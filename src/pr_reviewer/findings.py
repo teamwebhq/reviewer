@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pr_reviewer.db.models import FindingRow, PullRequestRow, ReviewRow
+from pr_reviewer.db.models import FindingRow, PullRequestRow, ReportLinkRow, ReviewRow
 from pr_reviewer.domain import (
     CheckState,
     CheckStatus,
@@ -115,14 +115,21 @@ class Findings:
 
     async def check_status(self, ref: PullRequestRef, summary: str = "") -> CheckStatus:
         found = await self.of(ref)
+        async with self._sessions() as session:
+            key = (ref.repo.forge, ref.repo.full_name, ref.number)
+            link = await session.get(ReportLinkRow, key)
+        url = link.url if link else None
         still_open = [f for f in found if f.status == OPEN]
         if not still_open:
             title = "No open findings" if found else "No problems"
-            return CheckStatus(state=CheckState.SUCCESS, title=title, summary=summary)
+            return CheckStatus(
+                state=CheckState.SUCCESS, title=title, summary=summary, details_url=url
+            )
         listed = "\n".join(f"- `{f.file}:{f.line}` {f.title}" for f in still_open)
         count = len(still_open)
         return CheckStatus(
             state=CheckState.NEUTRAL,
             title=f"{count} open finding{'' if count == 1 else 's'}",
             summary=f"{summary}\n\n{listed}".strip(),
+            details_url=url,
         )

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import parse_qs
 
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse
 from jinja2 import Environment, PackageLoader, StrictUndefined
+from markupsafe import Markup, escape
 
 MAX_FORM_BYTES = 1024 * 1024
 
@@ -18,6 +20,17 @@ _env = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
 )
+
+
+def _prose(text: str) -> Markup:
+    """Text by an agent: escaped, with `code`, **bold** and paragraphs, which it likes to use."""
+    html = str(escape(text.strip()))
+    html = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", html)
+    html = re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", html)
+    return Markup("".join(f"<p>{part}</p>" for part in re.split(r"\n{2,}", html)))
+
+
+_env.filters["prose"] = _prose
 
 
 def render(template: str, *, status: int = 200, **context: Any) -> HTMLResponse:

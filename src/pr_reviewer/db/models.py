@@ -189,3 +189,46 @@ class FindingRow(Base):
     dismissed_because: Mapped[str | None] = mapped_column(Text)
     fixed_in: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ReportLinkRow(Base):
+    """Where people find the report of a pull request. Whoever has the address can read it."""
+
+    __tablename__ = "report_links"
+
+    forge: Mapped[str] = mapped_column(String(32), primary_key=True)
+    repo: Mapped[str] = mapped_column(String(255), primary_key=True)
+    number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True)
+    url: Mapped[str] = mapped_column(Text)
+
+
+class ReportSectionRow(Base):
+    """The latest version of one part of a report, and the commit it is about."""
+
+    __tablename__ = "report_sections"
+
+    forge: Mapped[str] = mapped_column(String(32), primary_key=True)
+    repo: Mapped[str] = mapped_column(String(255), primary_key=True)
+    number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    head_sha: Mapped[str] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(16))  # working|done|failed|skipped
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    cost_usd: Mapped[float | None]
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ActivityRow(Base):
+    """One thing the reviewer did on a pull request, in words for people."""
+
+    __tablename__ = "activity"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    forge: Mapped[str] = mapped_column(String(32))
+    repo: Mapped[str] = mapped_column(String(255))
+    number: Mapped[int] = mapped_column(Integer)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    text: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (Index("ix_activity_pr", "forge", "repo", "number"),)

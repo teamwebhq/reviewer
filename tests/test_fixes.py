@@ -15,6 +15,7 @@ from pr_reviewer.domain import (
 )
 from pr_reviewer.environment import Environments
 from pr_reviewer.events import BranchPushed, CommandIssued, PullRequestChanged
+from pr_reviewer.explain import Explainer
 from pr_reviewer.findings import Findings
 from pr_reviewer.fixes import MAX_AUTOMATIC_PER_PR, Fixer
 from pr_reviewer.jobs import JobQueue
@@ -82,11 +83,17 @@ class App:
         self.findings = Findings(sessions)
         parts = [part(sessions, plugins) for part in (Reviewer, Replier, Fixer, Resolver)]
         register_handlers(
-            self.queue, plugins, *parts, self.settings, Environments(sessions, plugins)
+            self.queue,
+            plugins,
+            *parts,
+            self.settings,
+            Environments(sessions, plugins),
+            Explainer(sessions, plugins),
         )  # type: ignore[arg-type]
 
     async def configure(self, **settings) -> None:
-        own = ReviewSettings(enabled=True, **settings)
+        quiet = {"explain": False, "explore": False}  # unless a test is about these
+        own = ReviewSettings(enabled=True, **{**quiet, **settings})
         await self.settings.save(self.settings.scope(REPO), own)
 
     async def deliver(self, event) -> None:

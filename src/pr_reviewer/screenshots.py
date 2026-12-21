@@ -7,7 +7,6 @@ import logging
 import shlex
 from dataclasses import dataclass
 from importlib.resources import files
-from typing import Any
 
 from pr_reviewer.repo_config import RepoConfig
 from pr_reviewer.workspace import CommandFailed, Workspace
@@ -40,20 +39,27 @@ async def install_browser(space: Workspace) -> None:
         log.warning("could not install a browser: %s", exc)
 
 
+async def prepare_browser(space: Workspace, config: RepoConfig, pictures: str) -> None:
+    """Put a browser and our scripts in the sandbox. Pictures go to that folder by default."""
+    assert config.preview
+    login = config.preview.screenshots.login
+    app = {
+        "base": f"http://localhost:{config.preview.port}",
+        "login": login.model_dump() if login else None,
+        "pictures": f"../{pictures}",
+    }
+    await install_browser(space)
+    await space.write_file(f"{TOOLS}/app.json", json.dumps(app).encode())
+    for name in ("session.js", "screenshots.js"):
+        script = files("pr_reviewer").joinpath(name).read_bytes()
+        await space.write_file(f"{TOOLS}/{name}", script)
+
+
 async def take(space: Workspace, config: RepoConfig, name: str) -> dict[str, Shot]:
     """Pictures of the configured pages, by route. Pages that can't be shown are left out."""
-    assert config.preview
-    wanted = config.preview.screenshots
-    job: dict[str, Any] = {
-        "base": f"http://localhost:{config.preview.port}",
-        "login": wanted.login.model_dump() if wanted.login else None,
-        "routes": wanted.routes,
-        "out": f"../{FOLDER}/{name}",
-    }
-    script = files("pr_reviewer").joinpath("screenshots.js").read_bytes()
+    job = {"routes": config.routes, "out": f"../{FOLDER}/{name}"}
     try:
-        await install_browser(space)
-        await space.write_file(f"{TOOLS}/screenshots.js", script)
+        await prepare_browser(space, config, FOLDER)
         done = await space.execute(
             f"cd {TOOLS} && node screenshots.js {shlex.quote(json.dumps(job))}"
         )

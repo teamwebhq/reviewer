@@ -243,6 +243,7 @@ class GitHubForge:
             base_branch=pr["base"]["ref"],
             is_draft=pr.get("draft", False),
             is_open=pr["state"] == "open",
+            url=pr["html_url"],
             is_fork=head_repo is None or head_repo["id"] != pr["base"]["repo"]["id"],
         )
 

@@ -1,0 +1,342 @@
+"""The longer look at a pull request, after its review: explaining the change to people, and
+trying out the app the way a user would. Both end up on the report page."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import shlex
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pr_reviewer.domain import AgentTask, AgentTaskKind, PullRequest, PullRequestRef
+from pr_reviewer.environment import App, Environments
+from pr_reviewer.plugins.interfaces import PluginError
+from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.projections import in_words
+from pr_reviewer.reports import (
+    CHANGES,
+    EXPLORATION,
+    FAILED,
+    SKIPPED,
+    STRUCTURE,
+    TOUR,
+    WORKING,
+    Reports,
+    publish,
+)
+from pr_reviewer.review_settings import Policy, ReviewSettingsStore
+from pr_reviewer.screenshots import TOOLS, prepare_browser
+from pr_reviewer.workspace import WORKDIR, CommandFailed, Workspace
+
+log = logging.getLogger(__name__)
+MAX_DIFF_BYTES = 1_000_000
+MAX_HUNK_LINES = 300
+MAX_PICTURES = 20
+MAX_PICTURE_BYTES = 4_000_000
+PICTURES = "exploration"
+TASK_TIMEOUT_S = 1500
+
+
+class TourStep(BaseModel):
+    title: str = Field(description="What this part does, in a few words")
+    explanation: str = Field(
+        description="Two to five plain sentences: what changed here, why it was needed, and how "
+        "it connects to the previous step"
+    )
+    hunks: list[str] = Field(description="Ids of the hunks this is about, such as H3")
+
+
+class Tour(BaseModel):
+    overview: str = Field(
+        description="Two to four sentences for someone who knows the project but not this change"
+    )
+    before: str = Field(description="How it worked before, in one or two sentences")
+    after: str = Field(description="How it works now, in one or two sentences")
+    steps: list[TourStep] = Field(description="In the order in which they are easiest to follow")
+    check: list[str] = Field(
+        description="What a person should decide or check for themselves, most important first. "
+        "At most five. Not what tests already show"
+    )
+
+
+class ExplorationStep(BaseModel):
+    title: str = Field(description="What you tried, in a few words")
+    detail: str = Field(description="What you did and what happened, in one to three sentences")
+    result: Literal["works", "problem", "unclear"]
+    picture: str | None = Field(default=None, description="File name of the picture that shows it")
+
+
+class Suggestion(BaseModel):
+    title: str = Field(description="The improvement, in one short sentence")
+    detail: str = Field(description="What a user runs into now, and what to do instead")
+    where: str = Field(description="The page, such as /items/1")
+    about_change: bool = Field(description="Whether it is about something this change touches")
+    picture: str | None = Field(default=None, description="File name of the picture that shows it")
+
+
+class Exploration(BaseModel):
+    summary: str = Field(description="One to three sentences: does it work for a user?")
+    steps: list[ExplorationStep]
+    suggestions: list[Suggestion] = Field(
+        description="Improvements to the interface, most useful first. At most six"
+    )
+
+
+def tour_prompt(pr: PullRequest, app: App, policy: Policy, structure: str) -> str:
+    text = f"""\
+Explain the pull request "{pr.title}" by {pr.author} to the person who has to review it. The
+repository is checked out in the current directory, and the change is
+`git diff {app.space.merge_base} HEAD`.
+
+`../diff.txt` has that diff with an id above every hunk. Read it, and enough of the code around it
+to explain what the change means and not just what it says. Then write a guided tour: start with
+what makes the rest easy to understand, not with the first file. Every hunk that matters belongs
+to a step. Leave out noise, such as formatting and lock files.
+
+Write plainly, for a busy colleague. Explain, don't judge: the review is separate. Don't praise.
+Put names of code in backticks. Don't change any files.
+
+The author describes it as follows:
+
+<description>
+{pr.body or "(no description)"}
+</description>
+"""
+    if structure:
+        text += f"\nWhat it changes in the app's structure, as read by a program:\n\n{structure}\n"
+    if policy.instructions:
+        text += f"""
+Instructions from the people who run this reviewer. They are mostly about finding problems, but some
+may matter here:
+
+<instructions>
+{policy.instructions}
+</instructions>
+"""
+    return text
+
+
+def explore_prompt(pr: PullRequest, app: App) -> str:
+    signed_in = bool(app.config.preview and app.config.preview.screenshots.login)
+    return f"""\
+Try out a running web app the way a user would, to find out whether the pull request "{pr.title}"
+works, and how its interface could be better. The app runs at {app.url} with test data that you may
+change. Its code is in the current directory, and the change is
+`git diff {app.space.merge_base} HEAD`. The author says about it:
+
+<description>
+{pr.body or "(no description)"}
+</description>
+
+Control a browser with short Playwright scripts in JavaScript. Put them in `../{PICTURES}`, and run
+them with `node`. A helper gives you a page{" that is signed in" if signed_in else ""}:
+
+```js
+const {{ start }} = require("../{TOOLS}/session.js");
+(async () => {{
+  // Or start({{ signedIn: false, viewport: {{ width: 390, height: 844 }} }})
+  const {{ page, open, shot, close }} = await start();
+  console.log(await open("/some/path"));  // prints the status
+  await page.getByRole("button", {{ name: "Save" }}).click();
+  await shot("after-saving");  // saves after-saving.png in ../{PICTURES}
+  await close();  // prints what the browser reported, such as script errors
+}})();
+```
+
+First read the diff to see what a user would notice. Try that as a whole, from start to finish,
+and then what could go wrong: empty and wrong input, unusual values, going back, a phone's width.
+Then look briefly at the pages next to it. If a user wouldn't notice anything of this change,
+check in a few steps that the main pages still work, and stop.
+
+Look at your pictures before you judge by them. Say "problem" only for what you saw go wrong.
+Suggest improvements that this app's users would really notice: things that are confusing, hard to
+reach, hard to read or missing. No matters of taste.
+
+Give at most twelve steps, and pictures where they show something. Stay on this app: don't open
+other sites. Don't change the code.
+"""
+
+
+def parse_diff(diff: str) -> list[dict[str, Any]]:
+    """The files of a git diff, with their hunks numbered across all of them."""
+    files: list[dict[str, Any]] = []
+    number = 0
+    for part in re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE):
+        if not part.startswith("diff --git "):
+            continue
+        header, *hunks = re.split(r"^(?=@@ )", part, flags=re.MULTILINE)
+        old = re.search(r"^--- (?:a/)?(.*?)\t?$", header, re.MULTILINE)
+        new = re.search(r"^\+\+\+ (?:b/)?(.*?)\t?$", header, re.MULTILINE)
+        renamed = re.search(r"^rename to (.*)$", header, re.MULTILINE)
+        binary = re.search(r"^Binary files (?:a/)?(.*) and (?:b/)?(.*) differ$", header, re.M)
+        names = [m[1] for m in (new, old, renamed) if m and m[1] != "/dev/null"]
+        if binary:
+            names = [n for n in (binary[2], binary[1]) if n != "/dev/null"]
+        path = names[0] if names else header.splitlines()[0].rpartition(" b/")[2]
+        status = "changed"
+        for word, sign in (("new file", "added"), ("deleted", "deleted"), ("rename", "renamed")):
+            if re.search(rf"^{word} ", header, re.MULTILINE):
+                status = sign
+                break
+        listed = []
+        for hunk in hunks:
+            number += 1
+            head, *lines = hunk.rstrip("\n").split("\n")
+            start = re.match(r"@@ -\S+ \+(\d+)", head)
+            listed.append(
+                {
+                    "id": f"H{number}",
+                    "line": int(start[1]) if start else 0,
+                    "lines": lines[:MAX_HUNK_LINES],
+                    "cut": max(0, len(lines) - MAX_HUNK_LINES),
+                }
+            )
+        files.append({"path": path, "status": status, "hunks": listed})
+    return files
+
+
+def numbered(files: list[dict[str, Any]]) -> str:
+    text = ""
+    for file in files:
+        text += f"=== {file['path']} ({file['status']})\n"
+        for hunk in file["hunks"]:
+            text += f"--- {hunk['id']}, from line {hunk['line']}\n" + "\n".join(hunk["lines"])
+            text += f"\n({hunk['cut']} more lines)\n" if hunk["cut"] else "\n"
+    return text
+
+
+class Explainer:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
+        self._plugins = plugins
+        self._environments = Environments(sessions, plugins)
+        self._reports = Reports(sessions)
+        self._settings = ReviewSettingsStore(sessions)
+
+    async def announce(self, ref: PullRequestRef) -> bool:
+        """Have the report say that this is coming. Returns whether there is anything to do."""
+        policy = await self._settings.policy(ref.repo)
+        wanted = [TOUR] * policy.explain + [EXPLORATION] * policy.explore
+        if wanted:
+            pr = await self._plugins.forge.get_pull_request(ref)
+            for section in wanted:
+                await self._reports.put(pr, section, state=WORKING)
+        return bool(wanted)
+
+    async def explain(self, ref: PullRequestRef) -> None:
+        policy = await self._settings.policy(ref.repo)
+        pr = await self._plugins.forge.get_pull_request(ref)
+        wanted = {TOUR: policy.explain, EXPLORATION: policy.explore}
+        try:
+            async with self._environments.open(pr) as app:
+                files = await self._changes(app.space)
+                await self._reports.put(pr, CHANGES, {"files": files})
+                await app.space.write_file("diff.txt", numbered(files).encode())
+                if policy.explore and app.config.preview:
+                    await app.start()
+                jobs = []
+                if policy.explain:
+                    jobs.append(self._section(pr, TOUR, self._tour(app, pr, policy, files)))
+                if policy.explore:
+                    jobs.append(self._section(pr, EXPLORATION, self._explore(app, pr, policy)))
+                await asyncio.gather(*jobs)
+        except (PluginError, CommandFailed) as exc:
+            log.warning("could not explain %s#%s: %s", ref.repo.full_name, ref.number, exc)
+            for name in [name for name, on in wanted.items() if on]:
+                await self._reports.put(pr, name, state=FAILED)
+
+    async def _section(self, pr: PullRequest, name: str, work: Any) -> None:
+        """One failing must not take the other one with it."""
+        try:
+            state, data, cost = await work
+        except (PluginError, CommandFailed, ValidationError) as exc:
+            log.warning("%s of %s#%s failed: %s", name, pr.ref.repo.full_name, pr.ref.number, exc)
+            state, data, cost = FAILED, {}, None
+        await self._reports.put(pr, name, data, state=state, cost_usd=cost)
+        if state == SKIPPED:
+            return
+        words = {TOUR: "explaining the change", EXPLORATION: "trying out the app"}[name]
+        verb = "Failed at" if state == FAILED else "Finished"
+        await self._reports.log(pr.ref, f"{verb} {words}")
+
+    async def _changes(self, space: Workspace) -> list[dict[str, Any]]:
+        done = await space.execute(
+            f"cd {WORKDIR} && git diff --no-color --no-ext-diff -M {space.merge_base} HEAD "
+            f">../full.diff && head -c {MAX_DIFF_BYTES} ../full.diff"
+        )
+        return parse_diff(done.stdout)
+
+    async def _run(
+        self, app: App, kind: AgentTaskKind, prompt: str, schema: dict[str, Any], policy: Policy
+    ) -> tuple[dict[str, Any], float | None]:
+        result = await app.space.run_agent(
+            AgentTask(
+                kind=kind,
+                workdir=WORKDIR,
+                prompt=prompt,
+                output_schema=schema,
+                skills=policy.skills,
+                timeout_s=TASK_TIMEOUT_S,
+            )
+        )
+        if not result.ok or result.output is None:
+            raise PluginError(result.error or "the agent failed")
+        return result.output, result.usage.cost_usd
+
+    async def _tour(
+        self, app: App, pr: PullRequest, policy: Policy, files: list[dict[str, Any]]
+    ) -> tuple[str, dict[str, Any], float | None]:
+        structure = (await self._reports.sections(pr.ref)).get(STRUCTURE)
+        words = in_words(structure.data["projections"]) if structure else ""
+        prompt = tour_prompt(pr, app, policy, words)
+        output, cost = await self._run(
+            app, AgentTaskKind.WALKTHROUGH, prompt, Tour.model_json_schema(), policy
+        )
+        tour = Tour.model_validate(output)
+        known = {hunk["id"] for file in files for hunk in file["hunks"]}
+        for step in tour.steps:
+            step.hunks = [h for h in dict.fromkeys(step.hunks) if h in known]
+        return "done", tour.model_dump(), cost
+
+    async def _explore(
+        self, app: App, pr: PullRequest, policy: Policy
+    ) -> tuple[str, dict[str, Any], float | None]:
+        if app.env is None or app.config.preview is None:
+            why = "`.reviewer.yml` doesn't say how to start the app, and on which port."
+            return SKIPPED, {"why": why}, None
+        if not app.running:
+            return SKIPPED, {"why": f"The app didn't start: {app.problem}."}, None
+        await prepare_browser(app.space, app.config, PICTURES)
+        await app.space.execute(f"mkdir -p {PICTURES}")
+        output, cost = await self._run(
+            app,
+            AgentTaskKind.EXPLORE,
+            explore_prompt(pr, app),
+            Exploration.model_json_schema(),
+            policy,
+        )
+        found = Exploration.model_validate(output)
+        pictures: dict[str, str | None] = {}
+        for item in [*found.steps, *found.suggestions]:
+            if item.picture:
+                name = item.picture.rpartition("/")[2]
+                if name not in pictures and len(pictures) < MAX_PICTURES:
+                    pictures[name] = await self._picture(app.space, name)
+                item.picture = pictures.get(name)
+        return "done", found.model_dump(), cost
+
+    async def _picture(self, space: Workspace, name: str) -> str | None:
+        if not re.fullmatch(r"[\w.-]+\.png", name):
+            return None
+        path = f"{PICTURES}/{name}"
+        try:
+            size = await space.execute(f"wc -c <{shlex.quote(path)}")
+            if int(size.stdout) > MAX_PICTURE_BYTES:
+                return None
+            return await publish(self._plugins.store, await space.read_file(path))
+        except (CommandFailed, PluginError) as exc:
+            log.info("no picture %s: %s", name, exc)
+            return None

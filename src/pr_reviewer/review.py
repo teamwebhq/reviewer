@@ -26,6 +26,7 @@ from pr_reviewer.environment import Environments
 from pr_reviewer.findings import DISMISSED, OPEN, Findings
 from pr_reviewer.plugins.interfaces import PluginError
 from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.reports import Reports
 from pr_reviewer.review_settings import (
     CUSTOM,
     KINDS,
@@ -186,6 +187,7 @@ class Reviewer:
         self._sessions = sessions
         self._plugins = plugins
         self._findings = Findings(sessions)
+        self._reports = Reports(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
     async def review(self, ref: PullRequestRef, *, force: bool = False) -> ReviewRow | None:
@@ -200,6 +202,7 @@ class Reviewer:
             row = await self._review(pr)
         except Exception as exc:
             log.warning("review of %s#%s failed: %s", ref.repo.full_name, ref.number, exc)
+            await self._reports.log(ref, f"The review of {pr.head_sha[:7]} failed")
             await forge.set_status(
                 pr,
                 CheckStatus(
@@ -267,6 +270,9 @@ class Reviewer:
         )
         async with self._sessions.begin() as session:
             session.add(row)
+        count = len(findings)
+        found = f"{count} finding{'' if count == 1 else 's'}" if count else "nothing to report"
+        await self._reports.log(pr.ref, f"Reviewed {pr.head_sha[:7]}: {found}")
         still_open = by_status(earlier, OPEN)
         numbers = set(output.fixed_earlier)
         await self._settle_fixed(pr, [f for n, f in enumerate(still_open, 1) if n in numbers])

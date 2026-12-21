@@ -340,6 +340,8 @@ GitHub sends no webhook when a PR becomes conflicted, so we ask:
 
 ## Projections: understanding what a PR did
 
+**Built so far** (2026-12-21): the snapshot format without edges, the comparator, `deps`, `env`, `compose`, `sql-schema`, `flask-routes` and `custom`, all inside the core and not as packs yet, and the walkthrough. The README has the configuration that works. The rest below is still a plan.
+
 Modelled on GitHub Next's [Projections](https://github.com/githubnext/projections): deterministic structural views taken at base and at head, then diffed. On top we add a Claude-written walkthrough and screenshots of the running app.
 
 ### The pack interface (the extension point)
@@ -383,6 +385,8 @@ render: graph                          # table | graph | tree | image-pair
 Claude gets the diff, every projection diff and the screenshot diffs, and writes a **guided tour**: ordered steps, each with an explanation and references to hunks, projection entities, screenshots and findings. The output is validated JSON, so every reference resolves to something real.
 
 ## Web view
+
+**Built so far** (2026-12-21): the report page of a pull request, behind an address that can't be guessed instead of a login. The rest below is still a plan.
 
 - **Login:** through the forge plugin's OAuth (GitHub in v1). You only see repos you have access to.
 - **PR page:** a walkthrough stepper on the left. Selecting a step lights up, on the right:

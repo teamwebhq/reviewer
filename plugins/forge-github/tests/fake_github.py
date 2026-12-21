@@ -83,6 +83,7 @@ class FakeGitHub:
             return 200, {
                 "title": "Add thing",
                 "state": "open",
+                "html_url": "https://github.example/pull",
                 "body": None,
                 "user": {"login": "alice"},
                 "head": {"sha": self.head_sha, "ref": "feature", "repo": self.head_repo},

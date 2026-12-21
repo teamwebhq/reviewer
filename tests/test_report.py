@@ -1,0 +1,163 @@
+from __future__ import annotations
+
+import pytest
+
+import pr_reviewer.app_check as app_check
+import pr_reviewer.explain as explain
+from pr_reviewer.app_check import AppCheck
+from pr_reviewer.explain import numbered, parse_diff
+from pr_reviewer.projections import compare, compose_services, dependencies, flask_routes
+from pr_reviewer.reports import Reports
+from pr_reviewer.screenshots import Shot
+from pr_reviewer.web.report import ReportPage
+from tests.conftest import REF, LocalForge
+from tests.test_environment import CONFIG, ROUTES, commit
+from tests.test_fixes import App, WorkingAgent
+from tests.test_fixes import agent as agent
+from tests.test_fixes import app as app
+
+STEP = {"title": "Swap <it>", "explanation": "Now `add` subtracts.", "hunks": ["H1", "H99"]}
+TOUR = {"overview": "It changes add.", "before": "Added.", "after": "Subtracts."}
+TOUR |= {"steps": [STEP], "check": ["Is that wanted?"]}
+EXPLORATION = {
+    "summary": "It works.",
+    "steps": [{"title": "Open it", "detail": "Fine.", "result": "works", "picture": "a.png"}],
+    "suggestions": [
+        {"title": "Bigger button", "detail": "Hard to hit.", "where": "/", "about_change": False}
+        | {"picture": "../../etc/passwd"}
+    ],
+}
+
+
+@pytest.fixture(autouse=True)
+def browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def take(space, config, name):
+        return {"/": Shot("/", 200, name.encode(), "0.png")}
+
+    async def nothing(*_args):
+        pass
+
+    async def prepare(space, config, pictures):
+        await space.write_file(f"{pictures}/a.png", b"picture")
+
+    monkeypatch.setattr(app_check, "take", take)
+    monkeypatch.setattr("pr_reviewer.environment.install_browser", nothing)
+    monkeypatch.setattr(explain, "prepare_browser", prepare)
+
+
+async def page(app: App) -> tuple[int, str]:
+    link = await Reports(app.sessions).link(REF, "https://reviewer.example/")
+    shown = await ReportPage(app.sessions).show(link.rpartition("/")[2])
+    return shown.status_code, bytes(shown.body).decode()
+
+
+async def test_report(app: App, agent: WorkingAgent, forge: LocalForge, plugins) -> None:
+    config = CONFIG + ROUTES + "projections: {custom: [{name: Flags, command: cat ../running-x}]}"
+    extra = {"requirements.txt": "flask==3.1\n"}
+    commit(forge, "main", config=config)
+    commit(forge, "feature", config=config, **extra)
+    agent.responses |= {"walkthrough": TOUR, "explore": EXPLORATION}
+    await app.configure(explain=True, explore=True)
+    await app.opened()
+    kinds = [t.kind.value for t in agent.tasks]
+    assert kinds[0] == "review" and sorted(kinds[1:]) == ["explore", "walkthrough"]
+    [tour] = [t for t in agent.tasks if t.kind.value == "walkthrough"]
+    assert "Dependencies, added: flask (requirements.txt)" in tour.prompt
+    status, html = await page(app)
+    assert status == 200
+    assert "Swap &lt;it&gt;" in html and "<code>add</code>" in html
+    assert '<span class="add">+    return a - b' in html
+    assert "Bigger button" in html and "It works." in html
+    assert "flask (requirements.txt)" in html
+    assert "Could not be compared" in html  # the command failed, which is not the end of it
+    assert "Reviewed " in html and "Finished explaining the change" in html
+    assert b"picture" in [data for data, _ in plugins.store.objects.values()]
+    assert "passwd" not in html
+
+
+async def test_one_part_may_fail(app: App, agent: WorkingAgent, forge: LocalForge) -> None:
+    agent.responses["walkthrough"] = TOUR
+    await app.configure(explain=True, explore=True)
+    await app.opened()
+    _, html = await page(app)
+    assert "It changes add." in html
+    assert "doesn&#39;t say how to start the app" in html
+    del agent.responses["walkthrough"]
+    commit(forge, "feature", more="1")
+    await app.opened()
+    _, html = await page(app)
+    assert "The explanation could not be made" in html
+
+
+async def test_link_is_posted_and_stays(app: App, plugins, forge: LocalForge) -> None:
+    from pr_reviewer.environment import Environments
+
+    check = AppCheck(app.sessions, plugins, "https://reviewer.example")
+    pr = forge.pull_requests[REF]
+    for _ in range(2):
+        async with Environments(app.sessions, plugins).open(pr) as running:
+            await check.look_and_report(running, pr)
+    link = await Reports(app.sessions).link(REF, "https://reviewer.example")
+    assert [link in body for _, body in forge.comments] == [True, True]
+    assert (await app.findings.check_status(REF)).details_url == link
+    assert await Reports(app.sessions).find("guess") is None
+
+
+def test_diff() -> None:
+    diff = """\
+diff --git a/a.py b/a.py
+index 1..2 100644
+--- a/a.py
++++ b/a.py
+@@ -1,2 +1,2 @@ def x
+-old
++new
+@@ -9 +9,2 @@
+ same
++more
+diff --git a/old.txt b/new.txt
+similarity index 100%
+rename from old.txt
+rename to new.txt
+diff --git a/gone b/gone
+deleted file mode 100644
+--- a/gone
++++ /dev/null
+@@ -1 +0,0 @@
+-x
+diff --git a/i.png b/i.png
+new file mode 100644
+Binary files /dev/null and b/i.png differ
+"""
+    files = parse_diff(diff)
+    assert [(f["path"], f["status"], [h["id"] for h in f["hunks"]]) for f in files] == [
+        ("a.py", "changed", ["H1", "H2"]),
+        ("new.txt", "renamed", []),
+        ("gone", "deleted", ["H3"]),
+        ("i.png", "added", []),
+    ]
+    assert files[0]["hunks"][1]["line"] == 9
+    assert "--- H2, from line 9\n same\n+more\n" in numbered(files)
+
+
+def test_projections() -> None:
+    old = dependencies("requirements.txt", "Flask==3.0 \\\n    --hash=sha256:1\nold\n-r base.txt\n")
+    new = dependencies("requirements.txt", "flask==3.1  # why\nnew>=1; python_version>'3'\n")
+    [result] = compare({"D": old}, {"D": new})
+    assert [e["key"] for e in result["added"]] == ["new (requirements.txt)"]
+    assert [e["key"] for e in result["removed"]] == ["old (requirements.txt)"]
+    assert result["changed"][0]["attrs"] == [
+        {"name": "version", "before": "==3.0", "after": "==3.1"}
+    ]
+    [service] = compose_services("compose.yml", "services: {db: {image: x, ports: [1]}}")
+    assert service.attrs == {"image": "x", "ports": "[1]"}
+    assert "problem" in compare({}, {"T": []})[0]
+    output = """noise
+Endpoint  Methods    Rule
+--------  ---------  -----------
+item      GET, POST  /items/<id>
+"""
+    [route] = flask_routes(output)
+    assert route.key == "GET, POST /items/<id>" and route.attrs == {"endpoint": "item"}
+    with pytest.raises(ValueError):
+        flask_routes("no")

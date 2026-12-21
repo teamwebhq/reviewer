@@ -6,7 +6,7 @@ import hashlib
 import re
 from datetime import timedelta
 from pathlib import PurePosixPath
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
@@ -75,12 +75,33 @@ class Preview(_Section):
     screenshots: Screenshots = Screenshots()
 
 
+class SqlSchema(_Section):
+    engine: Literal["mysql", "postgres"]  # mysql includes MariaDB
+    command: str  # reads SQL from stdin, prints rows with tabs between the columns
+
+
+class FlaskRoutes(_Section):
+    command: str  # runs `flask routes`
+
+
+class CustomProjection(_Section):
+    name: str = Field(max_length=60)
+    command: str  # prints {"entities": [{"key": "...", "attrs": {"name": "value"}}]}
+
+
+class Projections(_Section):
+    sql_schema: SqlSchema | None = Field(default=None, alias="sql-schema")
+    flask_routes: FlaskRoutes | None = Field(default=None, alias="flask-routes")
+    custom: list[CustomProjection] = []
+
+
 class RepoConfig(BaseModel):
     """Top-level sections that we don't know are left alone, so that older reviewers can read
     newer files."""
 
     environment: Environment | None = None
     preview: Preview | None = None
+    projections: Projections = Projections()
 
     @property
     def app(self) -> Environment | None:

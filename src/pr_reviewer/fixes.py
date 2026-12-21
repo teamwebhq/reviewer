@@ -23,6 +23,7 @@ from pr_reviewer.environment import App, Environments
 from pr_reviewer.findings import OPEN, Findings
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.reports import Reports
 from pr_reviewer.review_settings import Policy, ReviewSettingsStore
 from pr_reviewer.workspace import IDENTITY, WORKDIR, CommandFailed
 
@@ -178,6 +179,11 @@ def tests_broke(fix: Fix, output: str) -> Fix:
     )
 
 
+def app_note(fix: Fix) -> str:
+    """The part of a fix's explanation that belongs in a log: no output of tests."""
+    return fix.explanation.partition("\n\n<details>")[0]
+
+
 def cannot_push(pr: PullRequest) -> str | None:
     if not pr.is_open:
         return "it is closed"
@@ -199,6 +205,7 @@ class Fixer:
         self._plugins = plugins
         self._environments = Environments(sessions, plugins)
         self._findings = Findings(sessions)
+        self._reports = Reports(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
     async def automatic(self, review: ReviewRow, ref: PullRequestRef) -> list[str]:
@@ -285,6 +292,8 @@ class Fixer:
         if shas:
             await self._findings.carry_over(self._plugins.forge, pr, shas[-1])
         for finding, fix, sha in done:
+            did = f"Fixed in {sha[:7]}" if sha else "Tried to fix, but pushed nothing"
+            await self._reports.log(pr.ref, f"{did}: {finding.title}. {app_note(fix)}".strip())
             await self.answer(pr.ref, finding, fix, sha)
 
     async def answer(

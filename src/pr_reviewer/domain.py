@@ -52,6 +52,7 @@ class PullRequest(_Model):
     is_draft: bool = False
     is_fork: bool = False
     is_open: bool = True
+    url: str | None = None  # its page on the forge
 
 
 class ThreadRef(_Model):
@@ -183,6 +184,7 @@ class AgentTaskKind(StrEnum):
     FIX = "fix"
     RESOLVE_CONFLICTS = "resolve_conflicts"
     WALKTHROUGH = "walkthrough"
+    EXPLORE = "explore"  # try out the running app with a browser
 
 
 class Skill(_Model):

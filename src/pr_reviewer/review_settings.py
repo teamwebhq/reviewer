@@ -125,6 +125,8 @@ class ReviewSettings(BaseModel):
     ignore_default_instructions: bool = False
     autofix: Autofix | None = None
     resolve_conflicts: bool | None = None
+    explain: bool | None = None
+    explore: bool | None = None
     skills: dict[str, bool] = {}  # by name, where it differs from the skill's own default
 
 
@@ -134,6 +136,8 @@ BUILT_IN = ReviewSettings(
     # These push to people's branches, so someone has to want that.
     autofix=Autofix.OFF,
     resolve_conflicts=False,
+    explain=True,
+    explore=True,
 )
 
 
@@ -146,6 +150,8 @@ class Policy(BaseModel):
     instructions: str = ""
     autofix: Autofix = Autofix.OFF
     resolve_conflicts: bool = False
+    explain: bool = True
+    explore: bool = True
     skills: list[Skill] = []
 
     @property
@@ -167,6 +173,10 @@ class Policy(BaseModel):
         return severity >= limits.min_severity and confidence >= limits.min_confidence
 
 
+def _first(*choices: bool | None) -> bool:
+    return next((c for c in choices if c is not None), False)
+
+
 def resolve(defaults: ReviewSettings, own: ReviewSettings, skills: list[SkillRow]) -> Policy:
     texts = [own.instructions]
     if not own.ignore_default_instructions:
@@ -178,9 +188,9 @@ def resolve(defaults: ReviewSettings, own: ReviewSettings, skills: list[SkillRow
         kinds=kinds if kinds is not None else BUILT_IN.kinds or [],
         instructions="\n\n".join(t.strip() for t in texts if t.strip()),
         autofix=own.autofix or defaults.autofix or Autofix.OFF,
-        resolve_conflicts=bool(
-            defaults.resolve_conflicts if own.resolve_conflicts is None else own.resolve_conflicts
-        ),
+        resolve_conflicts=_first(own.resolve_conflicts, defaults.resolve_conflicts),
+        explain=_first(own.explain, defaults.explain, BUILT_IN.explain),
+        explore=_first(own.explore, defaults.explore, BUILT_IN.explore),
         skills=[
             Skill(
                 name=s.name,
@@ -325,6 +335,8 @@ def settings_from_form(form: dict[str, list[str]], *, enabled: bool) -> ReviewSe
             ignore_default_instructions=bool(one("ignore_default_instructions")),
             autofix=one("autofix") or None,  # type: ignore[arg-type]
             resolve_conflicts=one("resolve_conflicts") or None,  # type: ignore[arg-type]
+            explain=one("explain") or None,  # type: ignore[arg-type]
+            explore=one("explore") or None,  # type: ignore[arg-type]
             skills={
                 key.removeprefix("skill:"): values[0] == "on"
                 for key, values in form.items()

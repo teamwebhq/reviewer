@@ -13,7 +13,6 @@ from pydantic import TypeAdapter
 from sqlalchemy.exc import IntegrityError
 
 from pr_reviewer import __version__
-from pr_reviewer.app_check import artifact_key
 from pr_reviewer.config import Settings
 from pr_reviewer.conflicts import Resolver
 from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
@@ -27,16 +26,19 @@ from pr_reviewer.events import (
     ForgeEvent,
     PullRequestChanged,
 )
+from pr_reviewer.explain import Explainer
 from pr_reviewer.fixes import Fixer
 from pr_reviewer.jobs import JobQueue
 from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import PluginError, WebhookRejected
 from pr_reviewer.plugins.loader import KINDS, Plugins, load_all
 from pr_reviewer.replies import Replier
+from pr_reviewer.reports import artifact_key
 from pr_reviewer.review import Reviewer
 from pr_reviewer.review_settings import ReviewSettingsStore
 from pr_reviewer.web.auth import Auth, NotSignedIn, sign_in_page
 from pr_reviewer.web.pages import SettingsPages
+from pr_reviewer.web.report import ReportPage
 from pr_reviewer.web.setup import SetupWizard
 
 log = logging.getLogger(__name__)
@@ -67,6 +69,7 @@ def register_handlers(
     resolver: Resolver,
     settings: ReviewSettingsStore,
     environments: Environments,
+    explainer: Explainer,
 ) -> None:
     async def enqueue_review(event: PullRequestChanged | CommandIssued, *, force: bool) -> None:
         key = _concurrency_key(event)
@@ -139,8 +142,23 @@ def register_handlers(
         ref = PullRequestRef.model_validate(payload["pr"])
         if await settings.enabled(ref.repo):  # it may have been switched off since
             review = await reviewer.review(ref, force=payload["force"])
-            if review and (ids := await fixer.automatic(review, ref)):
+            if review is None:
+                return
+            if ids := await fixer.automatic(review, ref):
                 await enqueue_fixes(ref, ids)
+            if await explainer.announce(ref):
+                # Under its own key: replies and fixes shouldn't have to wait for this.
+                key = f"explain:{_pr_key(ref)}"
+                payload = {"pr": ref.model_dump(mode="json")}
+                await queue.enqueue(
+                    "explain", payload, concurrency_key=key, dedupe_key=key, max_attempts=1
+                )
+
+    @queue.handler("explain")
+    async def handle_explain(payload: dict[str, Any]) -> None:
+        ref = PullRequestRef.model_validate(payload["pr"])
+        if await settings.enabled(ref.repo):
+            await explainer.explain(ref)
 
     @queue.handler("fix")
     async def handle_fix(payload: dict[str, Any]) -> None:
@@ -190,6 +208,7 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         app.include_router(auth.router())
         app.include_router(SetupWizard(settings, store, loaded, auth).router())
         app.include_router(SettingsPages(sessions, loaded, review_settings, auth).router())
+        app.include_router(ReportPage(sessions).router())
         auth.announce()
         queue = JobQueue(sessions, concurrency=settings.worker_concurrency)
         register_handlers(
@@ -201,6 +220,7 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
             Resolver(sessions, loaded),
             review_settings,
             Environments(sessions, loaded),
+            Explainer(sessions, loaded),
         )
         app.state.settings = settings
         app.state.sessions = sessions
