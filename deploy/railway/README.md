@@ -20,7 +20,7 @@ Then open the sign-in link. Unless you set `SETUP_TOKEN`, a new one is printed i
 railway logs --project $P --environment app --service reviewer | grep 'sign in'
 ```
 
-On that page:
+Under **Connections**:
 
 1. **GitHub:** create the App, then install it on your repositories.
 2. **Railway:** a project token for the `sandboxes` environment (project → Settings → Tokens).
