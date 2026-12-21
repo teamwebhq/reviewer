@@ -14,6 +14,7 @@ import {
   type ExecParams,
   type OutputKind,
   PluginError,
+  type Resources,
   type Sandbox,
   type SetupStep,
   type SnapshotRef,
@@ -130,7 +131,7 @@ export class FakeBackend implements Backend {
     await rm(join(this.base, "snapshots", snapshot.id), { recursive: true, force: true });
   }
 
-  async fork(sandbox: Sandbox, labels: Record<string, string>): Promise<Sandbox> {
+  async fork(sandbox: Sandbox, labels: Record<string, string>, _resources: Resources): Promise<Sandbox> {
     const source = this.root(sandbox);
     const copy = this.register(labels);
     await cp(source, join(this.base, "sandboxes", copy.id), { recursive: true, verbatimSymlinks: true });

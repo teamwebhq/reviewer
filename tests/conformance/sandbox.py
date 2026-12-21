@@ -115,7 +115,7 @@ class SandboxConformance:
         sb = await provider.create(labels={"test": "fork"}, resources=RES)
         try:
             await provider.write_file(sb, "state.txt", b"v1")
-            copy = await provider.fork(sb, labels={"test": "fork-copy"})
+            copy = await provider.fork(sb, labels={"test": "fork-copy"}, resources=RES)
             try:
                 await provider.write_file(sb, "state.txt", b"v2")
                 assert await provider.read_file(copy, "state.txt") == b"v1"

@@ -104,7 +104,7 @@ class SandboxProvider(Protocol):             # v1: railway (TypeScript, out-of-p
     async def write_file(self, sb, path, data) -> None
     async def snapshot(self, sb, name) -> SnapshotRef
     async def delete_snapshot(self, snapshot) -> None
-    async def fork(self, sb, *, labels) -> Sandbox
+    async def fork(self, sb, *, labels, resources) -> Sandbox
     async def destroy(self, sb) -> None
     async def list(self, *, labels) -> list[Sandbox]          # for the reaper
     def setup_steps(self) -> list[SetupStep]                  # Railway: project token

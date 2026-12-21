@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 
 import { FakeBackend } from "./fake.js";
 import { RailwayBackend } from "./railway.js";
-import { type Backend, PluginError, type Sandbox, type SnapshotRef } from "./types.js";
+import { type Backend, PluginError, type Resources, type Sandbox, type SnapshotRef } from "./types.js";
 
 const PROTOCOL_VERSION = 1;
 
@@ -38,6 +38,7 @@ function log(...args: unknown[]): void {
 async function handle(req: Request): Promise<unknown> {
   const p = req.params ?? {};
   const sandbox = () => p.sandbox as Sandbox;
+  const resources = () => (p.resources as Resources | undefined) ?? { cpu: 2, memory_gb: 4 };
   switch (req.method) {
     case "describe":
       return {
@@ -53,7 +54,7 @@ async function handle(req: Request): Promise<unknown> {
     case "sandbox.create":
       return backend.create({
         labels: (p.labels as Record<string, string>) ?? {},
-        resources: (p.resources as { cpu: number; memory_gb: number }) ?? { cpu: 2, memory_gb: 4 },
+        resources: resources(),
         from_snapshot: (p.from_snapshot as never) ?? null,
         expose_port: (p.expose_port as number | null) ?? null,
       });
@@ -86,7 +87,7 @@ async function handle(req: Request): Promise<unknown> {
       await backend.deleteSnapshot(p.snapshot as SnapshotRef);
       return {};
     case "sandbox.fork":
-      return backend.fork(sandbox(), (p.labels as Record<string, string>) ?? {});
+      return backend.fork(sandbox(), (p.labels as Record<string, string>) ?? {}, resources());
     case "sandbox.destroy":
       await backend.destroy(sandbox());
       return {};

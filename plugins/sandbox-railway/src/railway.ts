@@ -11,7 +11,9 @@ import {
   type ForkOptions,
   RailwayError,
   Sandbox as RailwaySandbox,
+  type SandboxInfo,
   SandboxNotFoundError,
+  type SandboxResources,
 } from "railway";
 import {
   type Backend,
@@ -19,6 +21,7 @@ import {
   type ExecParams,
   type OutputKind,
   PluginError,
+  type Resources,
   type Sandbox,
   type SetupStep,
   type SnapshotRef,
@@ -83,7 +86,7 @@ export class RailwayBackend implements Backend {
     return this.call(async (auth) => {
       const options: ForkOptions = {
         destroyAfterIdleMinutes: this.idleMinutes,
-        resources: { cpu: params.resources.cpu, memoryGB: params.resources.memory_gb },
+        resources: toRailwayResources(params.resources),
         // Railway only publishes domains for sandboxes on the environment's private network.
         ...(params.expose_port === null
           ? { networkIsolation: "ISOLATED" as const }
@@ -160,10 +163,14 @@ export class RailwayBackend implements Backend {
     });
   }
 
-  fork(sandbox: Sandbox, labels: Labels): Promise<Sandbox> {
+  fork(sandbox: Sandbox, labels: Labels, resources: Resources): Promise<Sandbox> {
     return this.call(async () => {
       const source = await this.connect(sandbox.id);
-      const copy = await source.fork({ destroyAfterIdleMinutes: this.idleMinutes });
+      // Railway gives a fork its own size and idle timeout, not its source's.
+      const copy = await source.fork({
+        destroyAfterIdleMinutes: this.idleMinutes,
+        resources: toRailwayResources(resources),
+      });
       return this.adopt(copy, labels);
     });
   }
@@ -182,11 +189,14 @@ export class RailwayBackend implements Backend {
 
   list(labels: Labels): Promise<Sandbox[]> {
     return this.call(async (auth) => {
-      const infos = await RailwaySandbox.list({ ...auth, first: LIST_PAGE });
-      if (infos.length >= LIST_PAGE) {
-        // The SDK doesn't expose the cursor needed to fetch the next page.
-        process.stderr.write(`sandbox list hit ${LIST_PAGE} entries; some may be missing\n`);
-      }
+      // The listing includes destroyed sandboxes, so it keeps growing. The SDK doesn't return
+      // the page cursor, but it is the id of the last sandbox on the page.
+      const infos: SandboxInfo[] = [];
+      let page: SandboxInfo[];
+      do {
+        page = await RailwaySandbox.list({ ...auth, first: LIST_PAGE, after: infos.at(-1)?.id });
+        infos.push(...page);
+      } while (page.length > 0);
       const live = infos.filter((info) => info.status === "RUNNING" || info.status === "SLEEPING");
       const found = await Promise.all(
         live.map(async (info): Promise<Sandbox | null> => {
@@ -277,6 +287,10 @@ export class RailwayBackend implements Backend {
     this.handles.delete(id);
     this.labels.delete(id);
   }
+}
+
+function toRailwayResources(resources: Resources): SandboxResources {
+  return { cpu: resources.cpu, memoryGB: resources.memory_gb };
 }
 
 function resolvePath(path: string): string {

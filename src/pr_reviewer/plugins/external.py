@@ -12,7 +12,7 @@ Protocol (version 1), JSON-RPC methods the plugin must implement:
 - `sandbox.write_file` {"sandbox", "path", "data_b64"} -> {}
 - `sandbox.snapshot` {"sandbox", "name"} -> SnapshotRef
 - `sandbox.delete_snapshot` {"snapshot"} -> {}
-- `sandbox.fork` {"sandbox", "labels"} -> Sandbox
+- `sandbox.fork` {"sandbox", "labels", "resources"} -> Sandbox
 - `sandbox.destroy` {"sandbox"} -> {}
 - `sandbox.list` {"labels"} -> [Sandbox]
 """
@@ -137,9 +137,16 @@ class ExternalSandboxProvider:
     async def delete_snapshot(self, snapshot: SnapshotRef) -> None:
         await self._rpc.request("sandbox.delete_snapshot", {"snapshot": self._dump(snapshot)})
 
-    async def fork(self, sandbox: Sandbox, *, labels: Mapping[str, str]) -> Sandbox:
+    async def fork(
+        self, sandbox: Sandbox, *, labels: Mapping[str, str], resources: Resources
+    ) -> Sandbox:
         result = await self._rpc.request(
-            "sandbox.fork", {"sandbox": self._dump(sandbox), "labels": dict(labels)}
+            "sandbox.fork",
+            {
+                "sandbox": self._dump(sandbox),
+                "labels": dict(labels),
+                "resources": self._dump(resources),
+            },
         )
         return Sandbox.model_validate(result)
 
