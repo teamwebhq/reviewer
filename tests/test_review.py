@@ -155,6 +155,11 @@ async def test_a_commit_is_reviewed_once_unless_forced(
     assert await reviewer.review(REF, force=True)
     assert "- app.py:2 Subtracts" in agent.tasks[1].prompt
 
+    agent.responses["review"] = {"summary": "Nothing new.", "findings": []}
+    assert await reviewer.review(REF, force=True)
+    status = forge.statuses[-1][1]
+    assert (status.state, status.title) == (CheckState.NEUTRAL, "No new problems")
+
 
 async def test_drafts_wait(reviewer: Reviewer, forge: LocalForge) -> None:
     forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update={"is_draft": True})

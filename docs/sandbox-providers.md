@@ -77,7 +77,7 @@ Run on `examples/todo-compose` in `europe-west4`, with an 8 vCPU / ~7 GB sandbox
 | 2. `compose exec` | Pass. The reported `docker exec` bug did not reproduce |
 | 3. Seeded checkpoint, 5M rows / 4.9 GB in Postgres | Pass. Stop + checkpoint took 59 s. Three parallel boots took 4 s each, then 19–26 s for `compose up` plus a full table scan, with all data intact |
 | 4. Public URL and Playwright screenshot | Pass, also with container egress blocked |
-| 5. `claude -p` for 15+ minutes | **Not run yet** (needs a Claude credential) |
+| 5. `claude -p` for 15+ minutes | Pass for the part that depends on Railway: a silent 16-minute command finished in a sandbox with a 10-minute idle limit, kept alive by the plugin's heartbeat. Claude itself has only done short runs |
 | 6. Egress | Partial. An nftables forward rule blocks direct container egress; the host still reaches GitHub and Anthropic. The allow-listing proxy is not tested. Containers can still resolve DNS, and the rules are lost on checkpoint restore |
 | 7. Cost per job | **Not measured yet** |
 

@@ -137,6 +137,7 @@ class Reviewer:
         pr = await forge.get_pull_request(ref)
         if not force and (pr.is_draft or await self._reviewed(pr)):
             return None
+        reported_before = bool(await self._earlier_findings(ref))
         await forge.set_status(pr, CheckStatus(state=CheckState.RUNNING, title="Reviewing"))
         try:
             row = await self._review(pr)
@@ -151,12 +152,16 @@ class Reviewer:
                 ),
             )
             raise
-        count = len(row.findings)
+        if count := len(row.findings):
+            title = f"{count} finding{'' if count == 1 else 's'}"
+        else:
+            # Earlier findings aren't repeated, and may well still be open.
+            title = "No new problems" if reported_before else "No problems"
         await forge.set_status(
             pr,
             CheckStatus(
-                state=CheckState.NEUTRAL if count else CheckState.SUCCESS,
-                title=f"{count} finding{'' if count == 1 else 's'}" if count else "No problems",
+                state=CheckState.NEUTRAL if count or reported_before else CheckState.SUCCESS,
+                title=title,
                 summary=row.summary,
             ),
         )
