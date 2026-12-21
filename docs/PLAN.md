@@ -157,7 +157,9 @@ Chosen as the first sandbox plugin after comparing Railway, Fly Sprites, Cloudfl
 
 ### Trust boundary
 
-PR code is untrusted, so it runs only in the sandbox.
+**Repositories are trusted** (decided 2026-12-21): the reviewer is for your own and your team's repos, and we document that instead of defending against hostile PRs. The agent loads the repo's own configuration, has a shell, and has the Claude credential in its environment. If public repos are ever supported, `claude -p` needs `--setting-sources=user --strict-mcp-config --disable-slash-commands` and no `Bash`: tested in a sandbox, that kept a planted repo's hooks, MCP servers and instructions from loading, and kept reads inside the repo.
+
+PR code still runs only in the sandbox:
 
 - The sandbox gets a **read-only**, repo-scoped, short-lived installation token for cloning, and the Claude credential. It is destroyed after the job.
 - The sandbox **never gets push credentials**. The control plane pulls fix commits out (`git format-patch` through `read_file`), checks them (changed paths, no edits under `.github/workflows` unless allowed), and pushes as the App.

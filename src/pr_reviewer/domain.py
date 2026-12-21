@@ -173,8 +173,11 @@ class AgentTask(_Model):
     prompt: str
     output_schema: dict[str, Any]
     model: str | None = None
+    # Whether the task is to change files. The agent always has a shell, to run tests and git,
+    # so without this the core must ignore any changes it finds rather than assume none.
     allow_edits: bool = False
     timeout_s: int = 3600
+    max_cost_usd: float | None = None
 
 
 class AgentUsage(_Model):

@@ -179,7 +179,10 @@ class Agent(Plugin, Protocol):
 
     async def run(
         self, sandboxes: SandboxProvider, sandbox: Sandbox, task: AgentTask
-    ) -> AgentResult: ...
+    ) -> AgentResult:
+        """Run a task. A run that fails is a result with `ok=False`, not an exception. The
+        repository is trusted: its own agent configuration and instructions apply."""
+        ...
 
     async def complete(self, prompt: str, output_schema: dict[str, Any]) -> dict[str, Any]:
         """A light, tool-less call made from the control plane (e.g. classifying a reply)."""

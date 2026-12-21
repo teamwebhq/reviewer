@@ -36,6 +36,7 @@ memory = "pr_reviewer.plugins.fakes:MemoryArtifactStore"
 
 [dependency-groups]
 dev = [
+    "pr-reviewer-claude",
     "pr-reviewer-github",
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
@@ -53,7 +54,7 @@ packages = ["src/pr_reviewer"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["tests", "plugins/forge-github/tests"]
+testpaths = ["tests", "plugins/forge-github/tests", "plugins/agent-claude/tests"]
 pythonpath = ["."]
 
 [tool.ruff]
@@ -64,7 +65,8 @@ target-version = "py314"
 select = ["E", "F", "I", "UP", "B", "ASYNC"]
 
 [tool.uv.workspace]
-members = ["plugins/forge-github"]
+members = ["plugins/agent-claude", "plugins/forge-github"]
 
 [tool.uv.sources]
+pr-reviewer-claude = { workspace = true }
 pr-reviewer-github = { workspace = true }

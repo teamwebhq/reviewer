@@ -9,7 +9,7 @@ A self-hosted pull request reviewer driven by a coding agent. Everything platfor
 
 v1 targets GitHub, Railway Sandboxes and Claude Code. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
-**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. Webhooks have only been tested with sample payloads. Reviews and the Claude plugin come next.
+**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. Webhooks have only been tested with sample payloads. The Claude plugin runs Claude Code in a sandbox. Reviews, which join these together, come next.
 
 ## Layout
 
@@ -22,6 +22,7 @@ src/pr_reviewer/
   app.py                 FastAPI control plane (webhooks, health)
   setup.py               setup wizard; plugin_settings.py stores its answers encrypted
 plugins/forge-github/    GitHub plugin: webhooks, reviews, check runs, pushes
+plugins/agent-claude/    Claude Code plugin
 plugins/sandbox-railway/ TypeScript sandbox plugin, run out of process over JSON-RPC
 tests/conformance/       suites every plugin of a kind must pass
 ```
@@ -47,6 +48,12 @@ FORGE=github uv run pr-reviewer
 Open the setup link printed in the log and create the GitHub App there. Its private key goes straight into the reviewer's database, encrypted. On a public address, set `PUBLIC_URL` so that GitHub can send webhooks. An App created from a local address has no webhook.
 
 The live tests use that App on a throwaway repository: `PR_REVIEWER_TEST_GITHUB_REPO=owner/name uv run pytest plugins/forge-github`.
+
+## Security: only use it on repositories you trust
+
+The reviewer trusts everyone who can open a pull request. In the sandbox, the agent follows the repository's own instructions, hooks and MCP servers, can run any command, and has your Claude credential in its environment. A malicious pull request could therefore steal that credential or use it up. Code runs only in the sandbox, which has a read-only token for that one repository and never the GitHub App's key.
+
+So install it on your own or your team's repositories, not on public ones that take pull requests from strangers.
 
 ## Plugins
 

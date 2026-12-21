@@ -10,6 +10,7 @@ resolution-markers = [
 [manifest]
 members = [
     "pr-reviewer",
+    "pr-reviewer-claude",
     "pr-reviewer-github",
 ]
 
@@ -674,6 +675,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "httpx" },
+    { name = "pr-reviewer-claude" },
     { name = "pr-reviewer-github" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -695,11 +697,23 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "httpx", specifier = ">=0.28" },
+    { name = "pr-reviewer-claude", editable = "plugins/agent-claude" },
     { name = "pr-reviewer-github", editable = "plugins/forge-github" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.25" },
     { name = "ruff", specifier = ">=0.8" },
 ]
+
+[[package]]
+name = "pr-reviewer-claude"
+version = "0.1.0"
+source = { editable = "plugins/agent-claude" }
+dependencies = [
+    { name = "pr-reviewer" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pr-reviewer", editable = "." }]
 
 [[package]]
 name = "pr-reviewer-github"
