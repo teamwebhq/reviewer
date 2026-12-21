@@ -90,6 +90,11 @@ belong in it. Don't commit or push yourself. If the problem is already gone, or 
 wrong, change nothing and explain.
 """
 
+TESTED = """
+The tests also run by themselves after you finish, and people are told the result. So leave out of
+your explanation whether you ran them.
+"""
+
 UNPROMPTED = """
 Nobody asked for this fix. So first make sure that the problem is real. If how to fix it is a
 choice that belongs to the author, change nothing, and ask them in your explanation.
@@ -125,10 +130,11 @@ async def make_fix(
     """Fix one finding on top of the workspace's current commit. Leaves the workspace clean. A fix
     that breaks the tests comes back without a patch."""
     space = app.space
+    tested = TESTED if app.env and app.env.test else ""
     parent = (await space.execute(f"cd {WORKDIR} && git rev-parse HEAD")).stdout.strip()
     try:
         output = await run_task(
-            app, pr, policy, AgentTaskKind.FIX, prompt + FIX_RULES, Fix.model_json_schema()
+            app, pr, policy, AgentTaskKind.FIX, prompt + FIX_RULES + tested, Fix.model_json_schema()
         )
         try:
             fix = Fix.model_validate(output)
@@ -152,6 +158,8 @@ async def make_fix(
                 if output_of_tests is not None:
                     await space.reset(parent)
                     return tests_broke(fix, output_of_tests), None
+                said = f"{fix.explanation} {app.tests_note}"
+                fix = fix.model_copy(update={"explanation": said})
             return fix, Patch(message=message, mbox=mbox, finding_id=finding.id)
     except AgentFailed, CommandFailed, PluginError:
         await space.reset(parent)

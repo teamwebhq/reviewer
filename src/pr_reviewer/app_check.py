@@ -141,9 +141,11 @@ class AppCheck:
                     f"{title}\n\n| Before | After |\n|---|---|\n"
                     f"| {await self._publish(before)} | {await self._publish(after)} |"
                 )
+        note = f"Pictures of {pr.head_sha[:7]}, compared with what it branched off from."
         same = [f"`{route}`" for route in look.after if route not in look.changed]
         if same:
-            parts.append(f"<sub>No difference: {', '.join(same)}</sub>")
+            note += f" No difference: {', '.join(same)}."
+        parts.append(f"<sub>{note}</sub>")
         return "\n\n".join(parts)
 
     async def look_and_report(self, app: App, pr: PullRequest) -> Look:

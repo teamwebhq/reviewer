@@ -133,7 +133,7 @@ every pull request, runs its tests before it pushes a fix, and shows what change
 {% endif %}
 {% if app.snapshot or app.error %}
 {% if app.snapshot_key or app.failed_key %}
-<button class="plain" form="repo-action" name="build_again" value="1">Set it up again with the next pull request</button>
+<button class="change" form="repo-action" name="build_again" value="1">Set it up again with the next pull request</button>
 {% else %}<p class="muted">It will be set up again with the next pull request.</p>{% endif %}
 {% endif %}
 </section>

@@ -64,6 +64,7 @@ class App:
     output: str = ""
     running: bool = False
     set_up_failed: bool = False
+    tests_note: str = ""  # how the last tests went, for people
     _passes: dict[str, bool] = field(default_factory=dict)  # test results by commit
 
     @property
@@ -139,7 +140,9 @@ class App:
         assert self.env and self.env.test
         head = (await self.space.execute(f"cd {WORKDIR} && git rev-parse HEAD")).stdout.strip()
         code, output = await self.space.attempt(self.env.test, timeout_s=TEST_TIMEOUT_S)
+        log.info("tests on %s: exit %s", head[:12], code)
         if code == 0:
+            self.tests_note = "The tests pass."
             if head != parent:  # it may be the next one's parent
                 self._passes[head] = True
             await self.space.reset(head)
@@ -148,10 +151,11 @@ class App:
             await self.space.reset(parent)
             before, _ = await self.space.attempt(self.env.test, timeout_s=TEST_TIMEOUT_S)
             self._passes[parent] = before == 0
+            log.info("tests on %s, before the change: exit %s", parent[:12], before)
         await self.space.reset(head)
         if self._passes[parent]:
             return tail(output)
-        log.info("the tests fail, but they did on %s too", parent)
+        self.tests_note = "The tests fail, but they did before this too."
         return None
 
     def for_agent(self) -> str:

@@ -171,6 +171,6 @@ class Resolver:
         await self._plugins.forge.comment(
             pr.ref,
             f"I merged `{pr.base_branch}` in {commit.sha} and resolved the conflicts in {listed}. "
-            f"{result.explanation}",
+            f"{result.explanation} {app.tests_note}".strip(),
             sticky_key=COMMENT,
         )

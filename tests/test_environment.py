@@ -238,6 +238,7 @@ async def test_fix_that_breaks_the_tests_is_not_pushed(configured, app: App, for
     await app.opened()
     [(_, [patch])] = forge.pushes
     assert "return a + b" in patch.mbox
+    assert any(body.endswith("Done. The tests pass.") for _, body in forge.comments)
     assert any("the tests fail with my change" in body for _, body in forge.comments)
     assert (await app.statuses())["Undocumented"] == "open"
 
@@ -250,6 +251,7 @@ async def test_tests_that_failed_before_do_not_count(app: App, forge) -> None:
     await app.opened()
     [(_, patches)] = forge.pushes
     assert len(patches) == 2
+    assert any("they did before this too" in body for _, body in forge.comments)
 
 
 async def test_merge_that_breaks_the_tests_is_not_pushed(
