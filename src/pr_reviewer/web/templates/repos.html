@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Repositories{% endblock %}
+{% block tab %}Repositories{% endblock %}
+{% macro rows(repos, on) %}
+<ul class="rows">
+{% for repo in repos %}
+<li>
+<div><a href="{{ repo.url }}">{{ repo.name }}</a>
+<small>{{ "Private" if repo.private else "Public" }}{% if on or repo.customized %} · {{ repo.summary }}{% endif %}{% if repo.customized %} · own settings{% endif %}{% if repo.last %} · last review {{ repo.last }}{% endif %}</small></div>
+<form method="post" action="{{ repo.url }}">
+<input type="hidden" name="q" value="{{ query }}">
+<button class="switch" role="switch" aria-checked="{{ 'true' if on else 'false' }}" name="switch" value="{{ 'off' if on else 'on' }}" aria-label="Review {{ repo.name }}"></button>
+</form>
+</li>
+{% endfor %}
+</ul>
+{% endmacro %}
+{% block main %}
+<h1>Repositories</h1>
+<p class="muted">Only pull requests in the repositories you switch on are reviewed. Reviews start with
+the next pull request or push.</p>
+{% if problem %}
+<p class="note bad" role="alert">The repositories could not be listed: {{ problem }}.
+<a href="/setup">Check the connection</a></p>
+{% endif %}
+{% if total %}
+<div class="bar">
+<form role="search"><input type="search" name="q" value="{{ query }}" placeholder="Find a repository, then press Enter" aria-label="Find a repository"></form>
+<a href="/?refresh">Refresh list</a>
+</div>
+{% endif %}
+{% if on %}<h2>Reviewed</h2>{{ rows(on, true) }}{% endif %}
+{% if off %}<h2>Not reviewed</h2>{{ rows(off, false) }}{% endif %}
+{% if not on and not off and not problem %}
+<p class="note">{% if query %}No repository matches “{{ query }}”. <a href="/">Show all</a>
+{% else %}The reviewer has no access to any repository yet. Give it some where you installed it, then
+<a href="/?refresh">refresh</a>.{% endif %}</p>
+{% endif %}
+{% endblock %}

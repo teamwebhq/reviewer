@@ -14,10 +14,10 @@ railway up --project $P --environment app --service reviewer
 
 `railway.ts` names the project `reviewer` and picks a region; change both to taste before the first apply.
 
-Then open the setup link. A new one is printed in the service's log at each start:
+Then open the sign-in link. Unless you set `SETUP_TOKEN`, a new one is printed in the service's log at each start:
 
 ```sh
-railway logs --project $P --environment app --service reviewer | grep 'setup wizard'
+railway logs --project $P --environment app --service reviewer | grep 'sign in'
 ```
 
 On that page:

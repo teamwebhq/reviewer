@@ -1,0 +1,308 @@
+"""The settings pages: which repositories to review, how, and with which skills."""
+
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime
+from typing import Any
+from urllib.parse import quote, urlencode
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import RedirectResponse, Response
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pr_reviewer.db.models import ReviewRow, utcnow
+from pr_reviewer.domain import RepoInfo, RepoRef
+from pr_reviewer.plugins.interfaces import Forge, PluginError
+from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.review_settings import (
+    DEFAULTS,
+    KINDS,
+    PICKINESS,
+    InvalidSettings,
+    Policy,
+    ReviewSettings,
+    ReviewSettingsStore,
+    parse_skill,
+    resolve,
+    settings_from_form,
+)
+from pr_reviewer.web.auth import Auth
+from pr_reviewer.web.render import read_form, render
+
+log = logging.getLogger(__name__)
+REPOS_CACHE_S = 60
+
+
+def ago(then: datetime) -> str:
+    minutes = int((utcnow() - then).total_seconds() // 60)
+    for size, unit in ((1440, "day"), (60, "hour"), (1, "minute")):
+        if count := minutes // size:
+            return f"{count} {unit}{'' if count == 1 else 's'} ago"
+    return "just now"
+
+
+def describe(policy: Policy) -> str:
+    parts = [
+        PICKINESS[policy.pickiness].label,
+        ", ".join(KINDS[k].label.lower() for k in policy.kinds) or "only your instructions",
+    ]
+    if policy.skills:
+        parts.append(f"{len(policy.skills)} skill{'' if len(policy.skills) == 1 else 's'}")
+    return " · ".join(parts)
+
+
+def customized(settings: ReviewSettings) -> bool:
+    return settings.model_copy(update={"enabled": False}) != ReviewSettings()
+
+
+class SettingsPages:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        plugins: Plugins,
+        store: ReviewSettingsStore,
+        auth: Auth,
+    ) -> None:
+        self._sessions = sessions
+        self._plugins = plugins
+        self._store = store
+        self._auth = auth
+        self._repos: tuple[Forge, float, list[RepoInfo]] | None = None
+
+    def router(self) -> APIRouter:
+        router = APIRouter(include_in_schema=False)
+        for path, method, handler in (
+            ("/", "GET", self.index),
+            ("/repos/{full_name:path}", "GET", self.repo),
+            ("/repos/{full_name:path}", "POST", self.save_repo),
+            ("/defaults", "GET", self.defaults),
+            ("/defaults", "POST", self.save_defaults),
+            ("/skills", "GET", self.skills),
+            ("/skills", "POST", self.create_skill),
+            ("/skills/new", "GET", self.new_skill),
+            ("/skills/{name}", "GET", self.skill),
+            ("/skills/{name}", "POST", self.save_skill),
+            ("/skills/{name}/delete", "POST", self.delete_skill),
+        ):
+            router.add_api_route(path, handler, methods=[method])
+        return router
+
+    # --- Repositories --------------------------------------------------------------------
+
+    async def _list_repos(self, *, refresh: bool = False) -> list[RepoInfo]:
+        """The forge's list, kept for a minute: a large organization takes several requests."""
+        forge = self._plugins.forge
+        if self._repos and not refresh:
+            of, at, repos = self._repos
+            if of is forge and time.monotonic() - at < REPOS_CACHE_S:
+                return repos
+        repos = sorted(await forge.list_repos(), key=lambda r: r.ref.full_name.lower())
+        self._repos = (forge, time.monotonic(), repos)
+        return repos
+
+    def _repo_ref(self, full_name: str) -> RepoRef:
+        owner, _, name = full_name.rpartition("/")
+        if not owner or not name:
+            raise HTTPException(404, "no such repository")
+        return RepoRef(forge=self._plugins.forge.name, owner=owner, name=name)
+
+    async def _known_repo(self, full_name: str) -> RepoRef:
+        """A repository that may be configured: one that the reviewer has access to."""
+        wanted = self._repo_ref(full_name)
+        for refresh in (False, True):
+            for info in await self._list_repos(refresh=refresh):
+                if self._store.scope(info.ref) == self._store.scope(wanted):
+                    return info.ref
+        raise HTTPException(404, "the reviewer has no access to that repository")
+
+    async def _last_reviews(self) -> dict[str, ReviewRow]:
+        async with self._sessions() as session:
+            latest = select(func.max(ReviewRow.id)).group_by(ReviewRow.forge, ReviewRow.repo)
+            rows = await session.scalars(select(ReviewRow).where(ReviewRow.id.in_(latest)))
+            return {f"{row.forge}:{row.repo.lower()}": row for row in rows}
+
+    async def index(self, request: Request) -> Response:
+        self._auth.require(request)
+        query = request.query_params.get("q", "").strip()
+        problem, repos = "", []
+        try:
+            repos = await self._list_repos(refresh="refresh" in request.query_params)
+        except PluginError as exc:
+            log.warning("could not list repositories: %s", exc)
+            problem = str(exc)
+        settings, skills = await self._store.all(), await self._store.skills()
+        defaults, reviews = await self._store.get(DEFAULTS), await self._last_reviews()
+        on: list[dict[str, Any]] = []
+        off: list[dict[str, Any]] = []
+        for info in repos:
+            if query.lower() not in info.ref.full_name.lower():
+                continue
+            scope = self._store.scope(info.ref)
+            own = settings.get(scope, ReviewSettings())
+            last = reviews.get(scope)
+            (on if own.enabled else off).append(
+                {
+                    "name": info.ref.full_name,
+                    "url": self._repo_url(info.ref),
+                    "private": info.private,
+                    "customized": customized(own),
+                    "summary": describe(resolve(defaults, own, skills)),
+                    "last": f"#{last.number}, {ago(last.created_at)}" if last else "",
+                }
+            )
+        return render("repos.html", on=on, off=off, total=len(repos), query=query, problem=problem)
+
+    @staticmethod
+    def _repo_url(repo: RepoRef) -> str:
+        return f"/repos/{quote(repo.full_name)}"
+
+    async def repo(self, full_name: str, request: Request) -> Response:
+        self._auth.require(request)
+        try:
+            repo = await self._known_repo(full_name)
+        except PluginError as exc:
+            return render("problem.html", status=502, message=str(exc), back="/")
+        return await self._repo_page(repo, request)
+
+    async def _repo_page(
+        self, repo: RepoRef, request: Request, own: ReviewSettings | None = None, error: str = ""
+    ) -> Response:
+        return await self._settings_page(
+            title=repo.full_name,
+            own=own or await self._store.get(self._store.scope(repo)),
+            action=self._repo_url(repo),
+            is_repo=True,
+            saved="saved" in request.query_params,
+            error=error,
+        )
+
+    async def _settings_page(self, *, own: ReviewSettings, error: str, **context: Any) -> Response:
+        return render(
+            "settings.html",
+            status=400 if error else 200,
+            own=own,
+            defaults=await self._store.get(DEFAULTS),
+            skills=await self._store.skills(),
+            all_kinds=KINDS,
+            all_pickiness=PICKINESS,
+            error=error,
+            **context,
+        )
+
+    async def _check(self, defaults: ReviewSettings, own: ReviewSettings) -> None:
+        policy = resolve(defaults, own, await self._store.skills())
+        if not (policy.kinds or policy.instructions or policy.skills):
+            raise InvalidSettings("Choose at least one thing to look for, or write instructions.")
+
+    async def save_repo(self, full_name: str, request: Request) -> Response:
+        self._auth.require(request)
+        form = await read_form(request)
+        try:
+            repo = await self._known_repo(full_name)
+        except PluginError as exc:
+            return render("problem.html", status=502, message=str(exc), back="/")
+        if "switch" in form:  # from the list of repositories
+            await self._store.set_enabled(repo, form["switch"][0] == "on")
+            query = form.get("q", [""])[0]
+            return RedirectResponse(f"/?{urlencode({'q': query})}" if query else "/", 303)
+        own: ReviewSettings | None = None
+        try:
+            own = settings_from_form(form, enabled="enabled" in form)
+            await self._check(await self._store.get(DEFAULTS), own)
+        except InvalidSettings as exc:
+            return await self._repo_page(repo, request, own, str(exc))
+        await self._store.save(self._store.scope(repo), own)
+        return RedirectResponse(f"{self._repo_url(repo)}?saved", 303)
+
+    # --- Defaults ------------------------------------------------------------------------
+
+    async def defaults(self, request: Request) -> Response:
+        self._auth.require(request)
+        return await self._defaults_page(request)
+
+    async def _defaults_page(
+        self, request: Request, own: ReviewSettings | None = None, error: str = ""
+    ) -> Response:
+        return await self._settings_page(
+            title="Defaults",
+            own=own or await self._store.get(DEFAULTS),
+            action="/defaults",
+            is_repo=False,
+            saved="saved" in request.query_params,
+            error=error,
+        )
+
+    async def save_defaults(self, request: Request) -> Response:
+        self._auth.require(request)
+        form = await read_form(request)
+        own: ReviewSettings | None = None
+        try:
+            own = settings_from_form({**form, "own_kinds": ["1"]}, enabled=False)
+            await self._check(own, ReviewSettings())
+        except InvalidSettings as exc:
+            return await self._defaults_page(request, own, str(exc))
+        await self._store.save(DEFAULTS, own)
+        return RedirectResponse("/defaults?saved", 303)
+
+    # --- Skills --------------------------------------------------------------------------
+
+    async def skills(self, request: Request) -> Response:
+        self._auth.require(request)
+        return render("skills.html", skills=await self._store.skills())
+
+    @staticmethod
+    def _skill_page(*, new: bool, error: str = "", **values: Any) -> Response:
+        fields = {"name": "", "description": "", "content": "", "on_by_default": True, **values}
+        return render("skill.html", status=400 if error else 200, new=new, error=error, **fields)
+
+    async def new_skill(self, request: Request) -> Response:
+        self._auth.require(request)
+        return self._skill_page(new=True)
+
+    async def create_skill(self, request: Request) -> Response:
+        self._auth.require(request)
+        return await self._save_skill(request, name=None)
+
+    async def skill(self, name: str, request: Request) -> Response:
+        self._auth.require(request)
+        row = await self._store.skill(name)
+        if row is None:
+            raise HTTPException(404, "no such skill")
+        return self._skill_page(
+            new=False,
+            name=row.name,
+            description=row.description,
+            content=row.content,
+            on_by_default=row.on_by_default,
+        )
+
+    async def save_skill(self, name: str, request: Request) -> Response:
+        self._auth.require(request)
+        if await self._store.skill(name) is None:
+            raise HTTPException(404, "no such skill")
+        return await self._save_skill(request, name=name)
+
+    async def _save_skill(self, request: Request, name: str | None) -> Response:
+        form = {key: values[0] for key, values in (await read_form(request)).items()}
+        values = {
+            "name": name or form.get("name", ""),
+            "description": form.get("description", ""),
+            "content": form.get("content", ""),
+        }
+        on_by_default = "on_by_default" in form
+        try:
+            skill = parse_skill(**values)
+            await self._store.save_skill(skill, on_by_default=on_by_default, new=name is None)
+        except InvalidSettings as exc:
+            return self._skill_page(
+                new=name is None, error=str(exc), on_by_default=on_by_default, **values
+            )
+        return RedirectResponse("/skills", 303)
+
+    async def delete_skill(self, name: str, request: Request) -> Response:
+        self._auth.require(request)
+        await self._store.delete_skill(name)
+        return RedirectResponse("/skills", 303)

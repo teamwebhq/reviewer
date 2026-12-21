@@ -79,6 +79,26 @@ class PluginSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ReviewSettingsRow(Base):
+    """Settings from the web UI: the defaults (scope "") or one repository's."""
+
+    __tablename__ = "review_settings"
+
+    scope: Mapped[str] = mapped_column(String(320), primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SkillRow(Base):
+    __tablename__ = "skills"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    description: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)
+    on_by_default: Mapped[bool]
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ReviewRow(Base):
     """A finished review of one commit of a pull request."""
 

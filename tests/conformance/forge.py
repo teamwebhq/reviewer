@@ -58,6 +58,9 @@ class ForgeConformance:
         assert second == first
         assert other != first
 
+    async def test_lists_the_repository(self, forge: Forge, pull_request: PullRequest) -> None:
+        assert pull_request.ref.repo in [repo.ref for repo in await forge.list_repos()]
+
     async def test_get_pull_request_round_trips(
         self, forge: Forge, pull_request: PullRequest
     ) -> None:

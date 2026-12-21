@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block tab %}{{ "Repositories" if is_repo else "Defaults" }}{% endblock %}
+{% macro kind_names(kinds) %}{% for k in kinds %}{{ all_kinds[k].label if loop.first else all_kinds[k].label | lower }}{{ ", " if not loop.last }}{% else %}Only your instructions{% endfor %}{% endmacro %}
+{% block main %}
+<h1>{{ title }}</h1>
+<p class="muted">{% if is_repo %}What you don't change here follows the <a href="/defaults">defaults</a>.
+{% else %}These apply to every repository that doesn't have its own.{% endif %}</p>
+{% if error %}<p class="note bad" role="alert">{{ error }} Nothing was saved.</p>
+{% elif saved %}<p class="note" role="status">Saved. This applies from the next review.</p>{% endif %}
+<form method="post" action="{{ action }}">
+{% if is_repo %}
+<label class="master"><input type="checkbox" class="switch" name="enabled"{% if own.enabled %} checked{% endif %}>
+<span>Review pull requests in this repository</span></label>
+{% endif %}
+
+<fieldset><legend>How picky</legend>
+{% if is_repo %}
+<label class="choice"><input type="radio" name="pickiness" value=""{% if not own.pickiness %} checked{% endif %}>
+<span>Follow the defaults<small>Now: {{ all_pickiness[defaults.pickiness or "balanced"].label }}</small></span></label>
+{% endif %}
+{% for key, level in all_pickiness.items() %}
+<label class="choice"><input type="radio" name="pickiness" value="{{ key }}"{% if own.pickiness == key %} checked{% endif %}>
+<span>{{ level.label }}<small>{{ level.description }}</small></span></label>
+{% endfor %}
+</fieldset>
+
+<fieldset><legend>What to look for</legend>
+{% if is_repo %}
+<label class="choice"><input type="radio" name="own_kinds" value=""{% if own.kinds is none %} checked{% endif %}>
+<span>Follow the defaults<small>Now: {{ kind_names(defaults.kinds or []) }}</small></span></label>
+<label class="choice"><input type="radio" name="own_kinds" value="1"{% if own.kinds is not none %} checked{% endif %}>
+<span>Choose for this repository</span></label>
+{% endif %}
+{% set chosen = own.kinds if own.kinds is not none else defaults.kinds or [] %}
+<div class="kinds{{ ' nested' if is_repo }}">
+{% for key, kind in all_kinds.items() %}
+<label class="choice"><input type="checkbox" name="kinds" value="{{ key }}"{% if key in chosen %} checked{% endif %}>
+<span>{{ kind.label }}<small>{{ kind.looks_for[0] | upper }}{{ kind.looks_for[1:] }}</small></span></label>
+{% endfor %}
+</div>
+</fieldset>
+
+<h2 id="instructions">Your instructions</h2>
+<p class="muted">In your own words: what matters {{ "in this repository" if is_repo else "to you" }}, what to leave alone, how to
+phrase comments. The repository's own <code>CLAUDE.md</code> is read as well, if the agent is Claude.</p>
+<textarea name="instructions" rows="10" aria-labelledby="instructions" placeholder="For example: every view that changes data must check permissions. Ignore anything under vendor/.">{{ own.instructions }}</textarea>
+{% if is_repo and (defaults.instructions or own.ignore_default_instructions) %}
+<details><summary class="muted">The default instructions come first</summary><pre>{{ defaults.instructions or "(none)" }}</pre></details>
+<label class="choice"><input type="checkbox" name="ignore_default_instructions" value="1"{% if own.ignore_default_instructions %} checked{% endif %}>
+<span>Leave out the default instructions here</span></label>
+{% endif %}
+
+{% if is_repo %}
+<h2>Skills</h2>
+{% if skills %}
+<ul class="rows">
+{% for skill in skills %}
+{% set choice = own.skills.get(skill.name) %}
+<li><div><a href="/skills/{{ skill.name }}">{{ skill.name }}</a><small>{{ skill.description }}</small></div>
+<select name="skill:{{ skill.name }}" aria-label="{{ skill.name }}">
+<option value=""{% if choice is none %} selected{% endif %}>Default ({{ "on" if skill.on_by_default else "off" }})</option>
+<option value="on"{% if choice is true %} selected{% endif %}>On</option>
+<option value="off"{% if choice is false %} selected{% endif %}>Off</option>
+</select></li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="muted">You have no skills yet. <a href="/skills/new">Add one</a></p>
+{% endif %}
+{% endif %}
+<div class="actions"><button>Save</button></div>
+</form>
+{% endblock %}

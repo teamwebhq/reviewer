@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block header %}{% endblock %}
+{% block main %}
+<h1>Sign in to PR Reviewer</h1>
+<p>Paste the setup token. It is the <code>SETUP_TOKEN</code> of this deployment or, if none is set,
+printed in its log at each start.</p>
+{% if problem %}<p class="note bad" role="alert">{{ problem }}</p>{% endif %}
+<form method="post" action="/login">
+<label class="field"><span>Setup token</span>
+<input name="token" type="password" autocomplete="current-password" required autofocus></label>
+<button>Sign in</button>
+</form>
+{% endblock %}

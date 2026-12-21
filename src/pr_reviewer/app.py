@@ -16,26 +16,41 @@ from pr_reviewer.config import Settings
 from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
 from pr_reviewer.db.models import WebhookDelivery
 from pr_reviewer.domain import Permission, PullRequestRef
-from pr_reviewer.events import CommandIssued, ForgeEvent, PullRequestChanged
+from pr_reviewer.events import (
+    BranchPushed,
+    CommandIssued,
+    CommentReplied,
+    ForgeEvent,
+    PullRequestChanged,
+)
 from pr_reviewer.jobs import JobQueue
 from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import WebhookRejected
 from pr_reviewer.plugins.loader import KINDS, Plugins, load_all
 from pr_reviewer.review import Reviewer
-from pr_reviewer.setup import SetupWizard
+from pr_reviewer.review_settings import ReviewSettingsStore
+from pr_reviewer.web.auth import Auth, NotSignedIn, sign_in_page
+from pr_reviewer.web.pages import SettingsPages
+from pr_reviewer.web.setup import SetupWizard
 
 log = logging.getLogger(__name__)
 _event = TypeAdapter(ForgeEvent)
 
 
+def _pull_request(event: PullRequestChanged | CommandIssued | CommentReplied) -> PullRequestRef:
+    return event.comment.pr if isinstance(event, CommentReplied) else event.pr
+
+
 def _concurrency_key(event: ForgeEvent) -> str | None:
-    pr = getattr(event, "pr", None) or getattr(getattr(event, "comment", None), "pr", None)
-    if pr is None:
+    if isinstance(event, BranchPushed):
         return None
+    pr = _pull_request(event)
     return f"{pr.repo.forge}:{pr.repo.full_name}#{pr.number}"
 
 
-def register_handlers(queue: JobQueue, plugins: Plugins, reviewer: Reviewer) -> None:
+def register_handlers(
+    queue: JobQueue, plugins: Plugins, reviewer: Reviewer, settings: ReviewSettingsStore
+) -> None:
     async def enqueue_review(event: PullRequestChanged | CommandIssued, *, force: bool) -> None:
         key = _concurrency_key(event)
         await queue.enqueue(
@@ -49,6 +64,10 @@ def register_handlers(queue: JobQueue, plugins: Plugins, reviewer: Reviewer) -> 
     async def handle_forge_event(payload: dict[str, Any]) -> None:
         event = _event.validate_python(payload["event"])
         log.info("received %s (delivery %s)", event.type, event.delivery_id)
+        repo = event.repo if isinstance(event, BranchPushed) else _pull_request(event).repo
+        if not await settings.enabled(repo):
+            log.info("ignored: reviews are off for %s", repo.full_name)
+            return
         match event:
             case PullRequestChanged() if event.action != "closed" and not event.by_self:
                 await enqueue_review(event, force=False)
@@ -61,7 +80,8 @@ def register_handlers(queue: JobQueue, plugins: Plugins, reviewer: Reviewer) -> 
     @queue.handler("review")
     async def handle_review(payload: dict[str, Any]) -> None:
         ref = PullRequestRef.model_validate(payload["pr"])
-        await reviewer.review(ref, force=payload["force"])
+        if await settings.enabled(ref.repo):  # it may have been switched off since
+            await reviewer.review(ref, force=payload["force"])
 
 
 async def load_configured(settings: Settings, store: PluginSettings) -> Plugins:
@@ -84,12 +104,14 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         sessions = make_sessionmaker(engine)
         store = PluginSettings(sessions, settings.encryption_key)
         loaded = plugins or await load_configured(settings, store)
-        wizard = SetupWizard(settings, store, loaded)
-        app.include_router(wizard.router())
-        app.state.wizard = wizard
-        wizard.announce()
+        auth = Auth(settings)
+        review_settings = ReviewSettingsStore(sessions)
+        app.include_router(auth.router())
+        app.include_router(SetupWizard(settings, store, loaded, auth).router())
+        app.include_router(SettingsPages(sessions, loaded, review_settings, auth).router())
+        auth.announce()
         queue = JobQueue(sessions, concurrency=settings.worker_concurrency)
-        register_handlers(queue, loaded, Reviewer(sessions, loaded))
+        register_handlers(queue, loaded, Reviewer(sessions, loaded), review_settings)
         app.state.settings = settings
         app.state.sessions = sessions
         app.state.plugins = loaded
@@ -105,6 +127,8 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
             await engine.dispose()
 
     app = FastAPI(title="PR Reviewer", version=__version__, lifespan=lifespan)
+
+    app.add_exception_handler(NotSignedIn, sign_in_page)
 
     @app.get("/healthz")
     async def healthz(request: Request) -> dict[str, Any]:

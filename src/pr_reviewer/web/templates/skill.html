@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ "Add a skill" if new else name }}{% endblock %}
+{% block tab %}Skills{% endblock %}
+{% block main %}
+<h1>{{ "Add a skill" if new else name }}</h1>
+{% if new %}<p class="muted">Have a <code>SKILL.md</code> already? Paste all of it under Instructions and leave the
+name and description empty.</p>{% endif %}
+{% if error %}<p class="note bad" role="alert">{{ error }} Nothing was saved.</p>{% endif %}
+<form method="post" action="{{ '/skills' if new else '/skills/' ~ name }}">
+{% if new %}
+<label class="field"><span>Name</span>
+<input name="name" value="{{ name }}" maxlength="64" autocomplete="off" placeholder="database-migrations"></label>
+{% endif %}
+<label class="field"><span>When to use it</span>
+<input name="description" value="{{ description }}" maxlength="1024" autocomplete="off" placeholder="Use when a change adds or edits a database migration">
+<small>The reviewer decides by this line whether to load the skill.</small></label>
+<label class="field"><span>Instructions</span>
+<textarea name="content" rows="18" required>{{ content }}</textarea></label>
+<label class="choice"><input type="checkbox" name="on_by_default" value="1"{% if on_by_default %} checked{% endif %}>
+<span>On by default<small>For every repository that doesn't say otherwise</small></span></label>
+<div class="actions"><button>Save</button></div>
+</form>
+{% if not new %}
+<form method="post" action="/skills/{{ name }}/delete" onsubmit="return confirm('Delete this skill?')">
+<div class="actions"><button class="danger">Delete skill</button></div>
+</form>
+{% endif %}
+{% endblock %}

@@ -6,11 +6,11 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
-from pr_reviewer.domain import AgentResult, AgentUsage
+from pr_reviewer.domain import AgentResult, AgentUsage, Skill
 
 MAX_TRANSCRIPT = 2_000_000
 
-REVIEW_TOOLS = ("Read", "Grep", "Glob", "Bash")
+REVIEW_TOOLS = ("Read", "Grep", "Glob", "Bash", "Skill")
 EDIT_TOOLS = ("Edit", "Write")
 
 
@@ -37,6 +37,12 @@ def arguments(
     if max_cost_usd is not None:
         args.append(f"--max-budget-usd={max_cost_usd}")
     return args
+
+
+def skill_file(skill: Skill) -> str:
+    # A JSON string is a YAML string too, whatever is in it.
+    header = f"name: {skill.name}\ndescription: {json.dumps(skill.description)}"
+    return f"---\n{header}\n---\n\n{skill.content}\n"
 
 
 def environment(oauth_token: str, api_key: str, config_dir: str) -> dict[str, str]:

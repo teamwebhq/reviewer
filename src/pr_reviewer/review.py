@@ -6,6 +6,7 @@ import base64
 import logging
 import shlex
 from collections.abc import Mapping
+from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, ValidationError
@@ -29,6 +30,14 @@ from pr_reviewer.domain import (
 )
 from pr_reviewer.plugins.interfaces import PluginError, SandboxProvider
 from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.review_settings import (
+    CUSTOM,
+    KINDS,
+    PICKINESS,
+    Kind,
+    Policy,
+    ReviewSettingsStore,
+)
 
 log = logging.getLogger(__name__)
 WORKDIR = "repo"
@@ -45,9 +54,14 @@ class ReportedFinding(BaseModel):
     file: str = Field(description="Path relative to the repository root")
     line: int = Field(ge=1, description="Line in the new version of the file")
     end_line: int | None = Field(default=None, description="Last line, if it spans several")
-    severity: int = Field(ge=0, le=100, description="How much it matters. 90+: data loss, security")
+    severity: int = Field(
+        ge=0,
+        le=100,
+        description="How much it matters. 90: data loss or a security hole. 60: users will "
+        "notice. 30: worth fixing before merging. 10: a nitpick",
+    )
     confidence: int = Field(ge=0, le=100, description="How sure you are that it is real")
-    category: str = Field(description="One word, such as bug, security, performance, tests")
+    category: str = Field(description="Which of the categories you were given it belongs to")
     title: str = Field(description="The problem in one short sentence")
     body: str = Field(description="What goes wrong and when, in a few plain sentences")
     proposed_fix: str | None = Field(default=None, description="How to fix it, in words")
@@ -58,19 +72,37 @@ class ReviewOutput(BaseModel):
     findings: list[ReportedFinding]
 
 
-def prompt(pr: PullRequest, merge_base: str, earlier: list[FindingRow]) -> str:
+def output_schema(policy: Policy) -> dict[str, Any]:
+    schema = ReviewOutput.model_json_schema()
+    schema["$defs"]["ReportedFinding"]["properties"]["category"]["enum"] = policy.categories
+    return schema
+
+
+def prompt(pr: PullRequest, merge_base: str, earlier: list[FindingRow], policy: Policy) -> str:
+    kinds = "\n".join(f"- {k.value}: {KINDS[k].looks_for}" for k in policy.kinds)
+    if CUSTOM in policy.categories:
+        kinds += f"\n- {CUSTOM}: anything else that the instructions or skills below ask for"
+    limits = PICKINESS[policy.pickiness]
+    linter = "" if Kind.STYLE in policy.kinds else ", or anything a linter would catch"
     text = f"""\
 Review the pull request "{pr.title}" by {pr.author}. Its branch is checked out in the current
 directory. See its changes with `git diff {merge_base} HEAD`, and its commits with
 `git log {merge_base}..HEAD`.
 
-Report problems that this pull request introduces: bugs, security holes, broken edge cases,
-performance traps, missing error handling that will bite. Read the surrounding code, and callers
-of what changed, before you decide. Where a quick command can settle a doubt, run it.
+Report problems that this pull request introduces, of these categories only:
 
-Do not report style, naming, or anything a linter would catch. Do not report problems that were
-there before. Do not praise. If something is only a possibility, say so through a low confidence.
-An empty list of findings is a good answer for a good pull request.
+{kinds.strip()}
+
+Read the surrounding code, and callers of what changed, before you decide. Where a quick command
+can settle a doubt, run it.
+
+How picky to be: {limits.label.lower()}. {limits.description} Findings with a severity below
+{limits.min_severity} or a confidence below {limits.min_confidence} will not be shown to anyone.
+Rate each finding honestly rather than to pass that bar.
+
+Do not report other categories{linter}. Do not report problems that were there before. Do not
+praise. If something is only a possibility, say so through a low confidence. An empty list of
+findings is a good answer for a good pull request.
 
 Anchor each finding to a line that the pull request changed, where possible. Do not change any
 files.
@@ -80,6 +112,23 @@ The author describes the pull request as follows:
 <description>
 {pr.body or "(no description)"}
 </description>
+"""
+    if policy.instructions:
+        text += f"""
+The people who run this reviewer added these instructions. Where they differ from the above,
+follow them:
+
+<instructions>
+{policy.instructions}
+</instructions>
+"""
+    if policy.skills:
+        listed = "\n".join(f"- {s.name}: {s.description}" for s in policy.skills)
+        text += f"""
+They also chose these skills for reviews of this repository. Load and apply each one that is
+relevant to the changes:
+
+{listed}
 """
     if earlier:
         listed = "\n".join(f"- {f.file}:{f.line} {f.title}" for f in earlier)
@@ -129,6 +178,7 @@ class Reviewer:
     def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
         self._sessions = sessions
         self._plugins = plugins
+        self._settings = ReviewSettingsStore(sessions)
 
     async def review(self, ref: PullRequestRef, *, force: bool = False) -> ReviewRow | None:
         """Review the current head. Returns None if there was nothing to do: a draft, or a
@@ -188,7 +238,8 @@ class Reviewer:
             return list(await session.scalars(query.order_by(FindingRow.created_at)))
 
     async def _review(self, pr: PullRequest) -> ReviewRow:
-        result = await self._run_agent(pr)
+        policy = await self._settings.policy(pr.ref.repo)
+        result = await self._run_agent(pr, policy)
         if not result.ok:
             raise ReviewFailed(result.error or "the agent failed")
         try:
@@ -200,6 +251,16 @@ class Reviewer:
             Finding(id=uuid4().hex, **{**f.model_dump(), "file": f.file.removeprefix("./")})
             for f in output.findings
         ]
+        reported = len(findings)
+        findings = [f for f in findings if policy.wants(f)]
+        if reported > len(findings):
+            log.info(
+                "%s#%s: left out %d of %d findings, which the settings rule out",
+                pr.ref.repo.full_name,
+                pr.ref.number,
+                reported - len(findings),
+                reported,
+            )
         findings.sort(key=lambda f: (-f.severity, -f.confidence))
         comments = await self._plugins.forge.post_review(pr, output.summary, findings)
 
@@ -229,7 +290,7 @@ class Reviewer:
             session.add(row)
         return row
 
-    async def _run_agent(self, pr: PullRequest) -> AgentResult:
+    async def _run_agent(self, pr: PullRequest, policy: Policy) -> AgentResult:
         provider, agent = self._plugins.sandbox, self._plugins.agent
         sandbox = await provider.create(
             labels={"app": "pr-reviewer", "pr": f"{pr.ref.repo.full_name}#{pr.ref.number}"},
@@ -245,8 +306,9 @@ class Reviewer:
                 AgentTask(
                     kind=AgentTaskKind.REVIEW,
                     workdir=WORKDIR,
-                    prompt=prompt(pr, merge_base, await self._earlier_findings(pr.ref)),
-                    output_schema=ReviewOutput.model_json_schema(),
+                    prompt=prompt(pr, merge_base, await self._earlier_findings(pr.ref), policy),
+                    output_schema=output_schema(policy),
+                    skills=policy.skills,
                 ),
             )
         finally:

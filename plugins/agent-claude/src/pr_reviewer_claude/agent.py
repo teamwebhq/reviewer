@@ -103,6 +103,9 @@ class ClaudeAgent:
         # that these files can't end up in a commit.
         files = f".agent/{uuid4().hex}"
         await sandboxes.write_file(sandbox, f"{files}/prompt", task.prompt.encode())
+        for skill in task.skills:
+            path = f"{files}/config/skills/{skill.name}/SKILL.md"
+            await sandboxes.write_file(sandbox, path, cli.skill_file(skill).encode())
         args = cli.arguments(
             task.output_schema,
             tools=(*cli.REVIEW_TOOLS, *cli.EDIT_TOOLS) if task.allow_edits else cli.REVIEW_TOOLS,

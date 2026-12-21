@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pr_reviewer.app import create_app
+from pr_reviewer.config import Settings
+from pr_reviewer.domain import RepoInfo, RepoRef
+from pr_reviewer.plugins.fakes import FakeAgent, FakeForge, FakeSandboxProvider, MemoryArtifactStore
+from pr_reviewer.plugins.interfaces import PluginError
+from pr_reviewer.plugins.loader import Plugins
+
+URL = "/repos/acme/app"
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    return Settings(
+        _env_file=None,
+        database_path=tmp_path / "app.db",
+        start_worker=False,
+        setup_token="open-sesame",
+        encryption_key="a real key",
+    )
+
+
+@pytest.fixture
+def forge() -> FakeForge:
+    forge = FakeForge()
+    forge.repos = [
+        RepoInfo(ref=RepoRef(forge="fake", owner="acme", name=n)) for n in ("app", "site")
+    ]
+    return forge
+
+
+@pytest.fixture
+def plugins(forge: FakeForge, tmp_path: Path) -> Plugins:
+    return Plugins(
+        forge=forge,
+        sandbox=FakeSandboxProvider({"root": str(tmp_path / "sb")}),
+        agent=FakeAgent(),
+        store=MemoryArtifactStore(),
+    )
+
+
+@pytest.fixture
+def client(settings: Settings, plugins: Plugins):
+    with TestClient(create_app(settings, plugins=plugins)) as c:
+        c.get("/login?token=open-sesame")
+        yield c
+
+
+def switch(client: TestClient, name: str) -> str:
+    return (
+        client.get("/").text.split(f'aria-label="Review {name}"')[0].rsplit("aria-checked=", 1)[1]
+    )
+
+
+@pytest.mark.parametrize("path", ["/", "/defaults", "/skills", "/skills/new", URL, "/setup"])
+def test_needs_a_sign_in(settings: Settings, plugins: Plugins, path: str) -> None:
+    with TestClient(create_app(settings, plugins=plugins)) as client:
+        for cookie in (None, "x", "9999999999.bad", "é.é"):
+            headers = {"Cookie": f"session={cookie}".encode()} if cookie else {}
+            response = client.get(path, headers=headers)
+            assert response.status_code == 401
+            assert "Setup token" in response.text and "acme" not in response.text
+        assert client.post(URL, data={"switch": "on"}).status_code == 401
+        assert client.post("/login", data={"token": "wrong"}).status_code == 401
+        assert client.post("/login", data={"token": "open-sesame"}).status_code == 200
+
+
+def test_a_session_outlives_a_restart_but_not_a_new_token(
+    client: TestClient, settings: Settings, plugins: Plugins
+) -> None:
+    for token, status in (("open-sesame", 200), ("changed", 401)):
+        again = settings.model_copy(update={"setup_token": token})
+        with TestClient(create_app(again, plugins=plugins), cookies=client.cookies) as restarted:
+            assert restarted.get("/").status_code == status
+
+
+def test_sign_out(client: TestClient) -> None:
+    client.post("/logout")
+    assert client.get("/").status_code == 401
+
+
+def test_forms_from_other_sites_are_refused(client: TestClient) -> None:
+    data = {"switch": "on"}
+    evil = client.post(URL, data=data, headers={"Origin": "https://evil.test"})
+    assert evil.status_code == 403
+    own = client.post(URL, data=data, headers={"Origin": "http://testserver"})
+    assert own.status_code == 200
+
+
+def test_repositories_are_off_until_switched_on(client: TestClient) -> None:
+    assert switch(client, "acme/app").startswith('"false"')
+    client.post(URL, data={"switch": "on"})
+    assert switch(client, "acme/app").startswith('"true"')
+    assert switch(client, "acme/site").startswith('"false"')
+    found = client.get("/?q=SITE").text
+    assert "acme/site" in found and "acme/app" not in found
+    assert client.post("/repos/acme/unknown", data={"switch": "on"}).status_code == 404
+
+
+def test_a_forge_problem_is_shown(
+    client: TestClient, forge: FakeForge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail() -> list[RepoInfo]:
+        raise PluginError("not set up yet")
+
+    monkeypatch.setattr(forge, "list_repos", fail)
+    response = client.get("/?refresh")
+    assert response.status_code == 200 and "not set up yet" in response.text
+    assert client.get("/repos/acme/other").status_code == 502
+
+
+def test_repository_settings(client: TestClient) -> None:
+    client.post("/skills", data={"name": "views", "description": "For views", "content": "Look."})
+    form = {
+        "enabled": "on",
+        "pickiness": "serious",
+        "own_kinds": "1",
+        "kinds": ["bug", "docs"],
+        "instructions": "Mind the <gap>.",
+        "skill:views": "on",
+    }
+    saved = client.post(URL, data=form)
+    assert saved.status_code == 200 and "Saved." in saved.text
+    assert "Mind the &lt;gap&gt;." in saved.text
+    assert "Only serious problems · bugs, docs · 1 skill · own settings" in client.get("/").text
+    # The switch in the list leaves the rest alone.
+    client.post(URL, data={"switch": "off"})
+    assert "Mind the" in client.get(URL).text
+
+    refused = client.post(URL, data={"own_kinds": "1", "enabled": "on"})
+    assert refused.status_code == 400 and "at least one" in refused.text
+    assert client.post(URL, data={"pickiness": "extremely"}).status_code == 400
+    assert "Mind the" in client.get(URL).text
+
+
+def test_defaults_apply_to_repositories(client: TestClient) -> None:
+    form = {"pickiness": "everything", "kinds": "tests", "instructions": "Always."}
+    assert client.post("/defaults", data=form).status_code == 200
+    page = client.get(URL).text
+    assert "Now: Everything" in page and "Now: Tests" in page and "Always." in page
+
+
+def test_skills(client: TestClient) -> None:
+    form = {"name": "views", "description": "For views", "content": "Look.", "on_by_default": "1"}
+    assert "On by default" in client.post("/skills", data=form).text
+    assert "already a skill" in client.post("/skills", data=form).text
+    edited = client.post("/skills/views", data={"description": "Other", "content": "Look twice."})
+    assert "Off by default" in edited.text
+    assert "Look twice." in client.get("/skills/views").text
+    client.post(URL, data={"skill:views": "on"})
+    client.post("/skills/views/delete")
+    assert client.get("/skills/views").status_code == 404
+    client.post("/skills", data={**form, "on_by_default": ""})
+    assert '<option value="on" selected>' not in client.get(URL).text

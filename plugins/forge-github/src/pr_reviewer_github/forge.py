@@ -22,6 +22,7 @@ from pr_reviewer.domain import (
     Permission,
     PullRequest,
     PullRequestRef,
+    RepoInfo,
     RepoRef,
     SetupRedirect,
     SetupResult,
@@ -189,6 +190,16 @@ class GitHubForge:
             raise WebhookRejected(f"unexpected {event} payload: {exc!r}") from exc
 
     # --- Reading -------------------------------------------------------------------------
+
+    async def list_repos(self) -> list[RepoInfo]:
+        return [
+            RepoInfo(
+                ref=RepoRef(forge=self.name, owner=repo["owner"]["login"], name=repo["name"]),
+                private=repo["private"],
+            )
+            async for repo in self._api.installed_repos(self.name)
+            if not repo["archived"]
+        ]
 
     async def _token(self, repo: RepoRef, access: str) -> dict[str, Any]:
         """A one-hour token for the contents of a single repository."""

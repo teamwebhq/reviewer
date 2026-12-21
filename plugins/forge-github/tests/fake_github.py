@@ -60,6 +60,14 @@ class FakeGitHub:
         repo = "/repos/acme/app"
         if is_("GET", "/app"):
             return 200, {"slug": "test-reviewer"}
+        if is_("GET", "/app/installations"):
+            return 200, page([{"id": 7}, {"id": 8, "suspended_at": "2026-01-01T00:00:00Z"}])
+        if is_("GET", "/installation/repositories"):
+            owner = {"login": "acme"}
+            names = ["app", *(f"repo-{n}" for n in range(120))]
+            repos = [{"owner": owner, "name": n, "private": True, "archived": False} for n in names]
+            repos.append({"owner": owner, "name": "old", "private": True, "archived": True})
+            return 200, {"total_count": len(repos), "repositories": page(repos)}
         if is_("GET", f"{repo}/installation"):
             return (200, {"id": 7}) if self.installed else (404, {"message": "Not Found"})
         if is_("POST", "/app/installations/7/access_tokens"):

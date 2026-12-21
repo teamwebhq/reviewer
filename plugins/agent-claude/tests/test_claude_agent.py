@@ -5,10 +5,11 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from pr_reviewer_claude import ClaudeAgent
 from pr_reviewer_claude.cli import parse
 
-from pr_reviewer.domain import AgentResult, Resources, Sandbox
+from pr_reviewer.domain import AgentResult, Resources, Sandbox, Skill
 from pr_reviewer.plugins import PluginError
 from pr_reviewer.plugins.fakes import FakeSandboxProvider
 from pr_reviewer.plugins.loader import load
@@ -71,8 +72,20 @@ async def test_review_gets_a_shell_but_no_edit_tools(
     agent: ClaudeAgent, provider: FakeSandboxProvider, sandbox: Sandbox
 ) -> None:
     args = init(await agent.run(provider, sandbox, task("hi")))["args"]
-    assert args["--tools"] == "Read,Grep,Glob,Bash"
+    assert args["--tools"] == "Read,Grep,Glob,Bash,Skill"
     assert "--model" not in args and "--max-budget-usd" not in args
+
+
+async def test_skills_are_where_claude_looks(
+    agent: ClaudeAgent, provider: FakeSandboxProvider, sandbox: Sandbox
+) -> None:
+    skill = Skill(name="migrations", description='Use for: "schema" changes', content="Be careful.")
+    await agent.run(provider, sandbox, task("hi").model_copy(update={"skills": [skill]}))
+    find = "cat .agent/*/config/skills/migrations/SKILL.md"
+    text = "".join([e.data async for e in provider.exec(sandbox, find)])
+    _, header, content = text.split("---\n")
+    assert yaml.safe_load(header) == {"name": skill.name, "description": skill.description}
+    assert content.strip() == "Be careful."
 
 
 async def test_task_settings_reach_the_cli(

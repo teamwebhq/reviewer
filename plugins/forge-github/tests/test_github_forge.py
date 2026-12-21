@@ -48,6 +48,15 @@ async def test_is_registered_and_loads_unconfigured() -> None:
         await forge.permission(REPO, "alice")
 
 
+async def test_lists_every_page_of_repositories(forge: GitHubForge, github: FakeGitHub) -> None:
+    repos = await forge.list_repos()
+    assert len(repos) == 121 and all(r.private for r in repos)
+    assert "acme/old" not in [r.ref.full_name for r in repos]
+    # The list also says which installation each belongs to, so nothing has to look that up.
+    await forge.permission(REPO, "alice")
+    assert not github.calls("GET", "/repos/acme/app/installation")
+
+
 def test_commentable_lines() -> None:
     patch = (
         "@@ -1,2 +1,2 @@ def f():\n a\n-b\n+c\n\\ No newline at end of file\n@@ -9 +9,2 @@\n+d\n e"

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block tab %}Connections{% endblock %}
+{% block main %}
+<h1>{{ title }}</h1>
+<form method="post" action="{{ target.url }}">
+{% for name, value in target.fields.items() %}
+<input type="hidden" name="{{ name }}" value="{{ value }}">
+{% endfor %}
+<div class="actions"><button>Continue</button></div>
+</form>
+{% endblock %}

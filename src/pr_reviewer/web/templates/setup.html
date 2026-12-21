@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Connections{% endblock %}
+{% block tab %}Connections{% endblock %}
+{% block main %}
+<h1>Connections</h1>
+<p class="muted">The accounts and services that the reviewer works with.</p>
+{% for kind, plugin, saved, steps in sections %}
+<h2>{{ kind | title }}: {{ plugin }}</h2>
+{% if saved %}<p class="muted">Settings saved.</p>{% endif %}
+{% for step in steps %}
+<h3>{{ step.title }}</h3>
+<form method="post" action="/setup/{{ kind }}/{{ step.id }}">
+{% for field in step.fields %}
+<label class="field"><span>{{ field.label }}</span>
+<input name="{{ field.name }}" type="{{ 'password' if field.secret else 'text' }}" autocomplete="off"{% if field.required and field.name not in saved %} required{% endif %}>
+<small>{{ "Saved. Leave empty to keep it." if field.name in saved else field.help }}
+{% if field.help_url %}<a href="{{ field.help_url }}" rel="noreferrer" target="_blank">Where?</a>{% endif %}</small></label>
+{% endfor %}
+<button>{{ "Continue" if step.redirect_flow else "Save" }}</button>
+</form>
+{% else %}
+<p class="muted">Nothing to set up.</p>
+{% endfor %}
+{% endfor %}
+{% endblock %}

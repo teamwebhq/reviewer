@@ -35,6 +35,7 @@ from pr_reviewer.domain import (
     Permission,
     PullRequest,
     PullRequestRef,
+    RepoInfo,
     RepoRef,
     Resources,
     Sandbox,
@@ -219,6 +220,7 @@ class FakeForge:
     def __init__(self, options: Mapping[str, str] | None = None) -> None:
         options = options or {}
         self.webhook_secret = options.get("webhook_secret", "fake-secret").encode()
+        self.repos: list[RepoInfo] = []
         self.pull_requests: dict[PullRequestRef, PullRequest] = {}
         self.permissions: dict[tuple[RepoRef, str], Permission] = {}
         self.mergeable: dict[PullRequestRef, Mergeability] = {}
@@ -253,6 +255,12 @@ class FakeForge:
             return _events.validate_python(json.loads(body))
         except ValueError as exc:
             raise WebhookRejected(str(exc)) from exc
+
+    async def list_repos(self) -> list[RepoInfo]:
+        listed = {info.ref: info for info in self.repos}
+        for ref in self.pull_requests:
+            listed.setdefault(ref.repo, RepoInfo(ref=ref.repo))
+        return list(listed.values())
 
     async def clone_credentials(self, repo: RepoRef, *, write: bool = False) -> CloneCredentials:
         return CloneCredentials(url=f"file:///fake/{repo.full_name}.git", write=write)

@@ -130,6 +130,29 @@ class GitHubApi:
     async def user(self, repo: RepoRef, login: str) -> Any:
         return await self._call(await self._client(repo), "GET", f"/users/{quote(login, safe='')}")
 
+    async def installed_repos(self, forge: str) -> AsyncIterator[dict[str, Any]]:
+        """Every repository of every account that the App is installed on."""
+
+        async def items(client: GitHub[Any], path: str, key: str | None) -> list[dict[str, Any]]:
+            found: list[dict[str, Any]] = []
+            while True:
+                page = len(found) // PAGE_SIZE + 1
+                params = {"per_page": PAGE_SIZE, "page": page}
+                data = await self._call(client, "GET", path, params=params)
+                batch = data[key] if key else data
+                found += batch
+                if len(batch) < PAGE_SIZE:
+                    return found
+
+        for installation in await items(self._app, "/app/installations", None):
+            if installation.get("suspended_at"):
+                continue
+            client = self._app.with_auth(self._auth.as_installation(installation["id"]))
+            for repo in await items(client, "/installation/repositories", "repositories"):
+                ref = RepoRef(forge=forge, owner=repo["owner"]["login"], name=repo["name"])
+                self.remember_installation(ref, installation["id"])
+                yield repo
+
     async def pages(
         self, repo: RepoRef, path: str, *, key: str | None = None, **params: Any
     ) -> AsyncIterator[dict[str, Any]]:

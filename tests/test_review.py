@@ -17,12 +17,20 @@ from pr_reviewer.domain import (
     PullRequest,
     PullRequestRef,
     RepoRef,
+    Skill,
 )
 from pr_reviewer.events import CommandIssued, PullRequestChanged
 from pr_reviewer.jobs import JobQueue
 from pr_reviewer.plugins.fakes import FakeAgent, FakeForge, FakeSandboxProvider, MemoryArtifactStore
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.review import Reviewer, ReviewFailed, execute
+from pr_reviewer.review_settings import (
+    DEFAULTS,
+    Kind,
+    Pickiness,
+    ReviewSettings,
+    ReviewSettingsStore,
+)
 
 REPO = RepoRef(forge="fake", owner="acme", name="app")
 REF = PullRequestRef(repo=REPO, number=1)
@@ -161,6 +169,34 @@ async def test_a_commit_is_reviewed_once_unless_forced(
     assert (status.state, status.title) == (CheckState.NEUTRAL, "No new problems")
 
 
+async def test_settings_shape_the_review(
+    sessions, reviewer: Reviewer, forge: LocalForge, agent: WatchingAgent
+) -> None:
+    store = ReviewSettingsStore(sessions)
+    skill = Skill(name="views", description="Use for views", content="Check permissions.")
+    await store.save_skill(skill, on_by_default=True, new=True)
+    await store.save(DEFAULTS, ReviewSettings(kinds=[Kind.BUG], instructions="Be brief."))
+    own = ReviewSettings(pickiness=Pickiness.SERIOUS, instructions="Prices are in cents.")
+    await store.save(store.scope(REPO), own)
+    small = {"severity": 10, "confidence": 90}
+    agent.responses["review"]["findings"] = [
+        FINDING,
+        {**FINDING, "title": "Unsure", "confidence": 60},
+        {**FINDING, "title": "Small", **small},
+        {**FINDING, "title": "Small, but asked for", "category": "custom", **small},
+        {**FINDING, "title": "Off topic", "category": "style"},
+    ]
+    assert await reviewer.review(REF)
+    [(_, _, findings)] = forge.reviews
+    assert [f.title for f in findings] == ["Subtracts", "Small, but asked for"]
+    [task] = agent.tasks
+    assert "Be brief.\n\nPrices are in cents." in task.prompt
+    assert "- views: Use for views" in task.prompt
+    assert task.skills == [skill]
+    category = task.output_schema["$defs"]["ReportedFinding"]["properties"]["category"]
+    assert category["enum"] == ["bug", "custom"]
+
+
 async def test_drafts_wait(reviewer: Reviewer, forge: LocalForge) -> None:
     forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update={"is_draft": True})
     assert await reviewer.review(REF) is None
@@ -195,7 +231,8 @@ async def test_events_lead_to_reviews(
     sessions, plugins: Plugins, reviewer: Reviewer, forge: LocalForge
 ) -> None:
     queue = JobQueue(sessions)
-    register_handlers(queue, plugins, reviewer)
+    settings = ReviewSettingsStore(sessions)
+    register_handlers(queue, plugins, reviewer, settings)
 
     async def deliver(event) -> int:
         before = len(forge.reviews)
@@ -212,6 +249,8 @@ async def test_events_lead_to_reviews(
     def command(name: str) -> CommandIssued:
         return CommandIssued(delivery_id="d", pr=REF, author="alice", command=name)
 
+    assert await deliver(changed("opened")) == 0  # nobody switched the repository on
+    await settings.set_enabled(REPO, True)
     assert await deliver(changed("closed")) == 0
     assert await deliver(changed("updated", by_self=True)) == 0
     assert await deliver(changed("opened")) == 1
@@ -220,3 +259,5 @@ async def test_events_lead_to_reviews(
     forge.permissions[(REPO, "alice")] = Permission.WRITE
     assert await deliver(command("review")) == 1
     assert await deliver(command("dance")) == 0
+    await settings.set_enabled(REPO, False)
+    assert await deliver(command("review")) == 0

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>{% block title %}{% endblock %} · PR Reviewer</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fafaf8, #161817); --panel: light-dark(#fff, #1e2120);
+  --ink: light-dark(#1c211f, #e7eae8); --muted: light-dark(#5d6763, #9aa5a0);
+  --line: light-dark(#dfe3e0, #323735); --control: light-dark(#8a958f, #6c7772);
+  --accent: light-dark(#0f6e50, #56c39a); --on-accent: light-dark(#fff, #0d1f18);
+  --bad: light-dark(#a32a1c, #f0958a);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+header { border-bottom: 1px solid var(--line); background: var(--panel); }
+header > div, main { max-width: 54rem; margin: auto; padding: 0 1.25rem; }
+header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
+header a { color: var(--muted); text-decoration: none; padding: .85rem 0; border-bottom: 2px solid transparent; }
+header a:hover { color: var(--ink); }
+header a[aria-current] { color: var(--ink); border-color: var(--accent); }
+header form { margin-left: auto; }
+main { padding-block: 2rem 4rem; }
+h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 .35rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.05rem; margin: 2.25rem 0 .5rem; }
+h3 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
+p { margin: .35rem 0; max-width: 42rem; }
+a { color: var(--accent); }
+small, .muted { color: var(--muted); font-size: .875rem; }
+code { font: .9em ui-monospace, monospace; }
+.rows { list-style: none; margin: .5rem 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.rows > li { display: flex; align-items: center; gap: 1rem; padding: .7rem 1rem; }
+.rows > li + li { border-top: 1px solid var(--line); }
+.rows > li > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rows a { color: inherit; font-weight: 550; text-decoration: none; }
+.rows a:hover { text-decoration: underline; }
+.rows small { display: block; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1.25rem 0 0; }
+.bar form { flex: 1; min-width: 14rem; }
+button, .button { font: inherit; font-weight: 550; padding: .5rem 1rem; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; text-decoration: none; }
+button.plain { background: none; border-color: transparent; color: var(--muted); font-weight: 400; padding-inline: 0; }
+button.plain:hover { color: var(--ink); text-decoration: underline; }
+button.danger { background: none; border-color: var(--bad); color: var(--bad); }
+input:not([type=checkbox], [type=radio]), textarea, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--control); border-radius: 6px; padding: .5rem .65rem; }
+input:not([type=checkbox], [type=radio]), textarea { width: 100%; }
+textarea { font: .875rem/1.5 ui-monospace, monospace; resize: vertical; display: block; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); margin: .3rem 0 0; flex: none; width: 1rem; height: 1rem; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.field { display: block; margin: 1rem 0; max-width: 42rem; }
+.field > span { display: block; font-weight: 550; margin-bottom: .25rem; }
+.choice { display: flex; gap: .65rem; padding: .3rem 0; max-width: 42rem; }
+.choice small { display: block; }
+fieldset { border: 0; margin: 2.25rem 0 0; padding: 0; min-width: 0; }
+legend { font-size: 1.05rem; font-weight: 700; margin: 0 0 .35rem; padding: 0; }
+.nested { margin-left: 1.65rem; }
+form:has([name=own_kinds][value=""]:checked) .nested.kinds { display: none; }
+button.switch, input[type=checkbox].switch { appearance: none; position: relative; width: 2.6rem; height: 1.5rem; padding: 0; margin: 0; border-radius: 1rem; border: 1px solid var(--control); background: transparent; cursor: pointer; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 1rem; height: 1rem; border-radius: 50%; background: var(--control); transition: translate .12s; }
+button.switch[aria-checked=true], input.switch:checked { background: var(--accent); border-color: var(--accent); }
+button.switch[aria-checked=true]::after, input.switch:checked::after { background: var(--on-accent); translate: 1.1rem; }
+.master { display: flex; align-items: center; gap: .85rem; margin-top: 1.25rem; padding: .85rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.note { padding: .65rem .9rem; border: 1px solid var(--accent); border-radius: 8px; margin: 1.25rem 0; }
+.note.bad { border-color: var(--bad); color: var(--bad); }
+.actions { display: flex; gap: 1rem; margin-top: 2rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0; padding: .75rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font: .875rem/1.5 ui-monospace, monospace; }
+@media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
+</style>
+</head>
+<body>
+{% block header %}
+<header><div>
+{% set tab = self.tab() | trim %}
+{% for url, label in [("/", "Repositories"), ("/defaults", "Defaults"), ("/skills", "Skills"), ("/setup", "Connections")] %}
+<a href="{{ url }}"{% if tab == label %} aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}
+<form method="post" action="/logout"><button class="plain">Sign out</button></form>
+</div></header>
+{% endblock %}
+<main>
+{% block main %}{% endblock %}
+</main>
+{% if false %}{% block tab %}{% endblock %}{% endif %}
+</body>
+</html>

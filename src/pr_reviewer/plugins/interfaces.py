@@ -24,6 +24,7 @@ from pr_reviewer.domain import (
     Permission,
     PullRequest,
     PullRequestRef,
+    RepoInfo,
     RepoRef,
     Resources,
     Sandbox,
@@ -85,6 +86,10 @@ class RedirectSetup(Protocol):
 @runtime_checkable
 class Forge(Plugin, Protocol):
     async def parse_webhook(self, headers: Mapping[str, str], body: bytes) -> list[ForgeEvent]: ...
+
+    async def list_repos(self) -> list[RepoInfo]:
+        """Every repository the forge connection gives access to, archived ones excepted."""
+        ...
 
     async def clone_credentials(
         self, repo: RepoRef, *, write: bool = False

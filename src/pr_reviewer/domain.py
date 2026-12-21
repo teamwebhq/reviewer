@@ -30,6 +30,11 @@ class RepoRef(_Model):
         return f"{self.owner}/{self.name}"
 
 
+class RepoInfo(_Model):
+    ref: RepoRef
+    private: bool = False
+
+
 class PullRequestRef(_Model):
     repo: RepoRef
     number: int
@@ -164,6 +169,14 @@ class AgentTaskKind(StrEnum):
     WALKTHROUGH = "walkthrough"
 
 
+class Skill(_Model):
+    """Instructions that the agent loads when a task calls for them."""
+
+    name: str
+    description: str  # when to use it
+    content: str
+
+
 class AgentTask(_Model):
     """An agent-neutral unit of work. The core writes the prompt and the output schema;
     the agent plugin turns this into its own CLI invocation."""
@@ -172,6 +185,8 @@ class AgentTask(_Model):
     workdir: str
     prompt: str
     output_schema: dict[str, Any]
+    # The plugin makes these available the way its agent expects skills.
+    skills: list[Skill] = []
     model: str | None = None
     # Whether the task is to change files. The agent always has a shell, to run tests and git,
     # so without this the core must ignore any changes it finds rather than assume none.

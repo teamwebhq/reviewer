@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}: done{% endblock %}
+{% block tab %}Connections{% endblock %}
+{% block main %}
+<h1>{{ title }}: done</h1>
+<p>{{ result.message }}</p>
+{% if result.next_url %}<p><a href="{{ result.next_url }}">Next step</a></p>{% endif %}
+<p>After that, <a href="/">choose which repositories to review</a>.</p>
+{% endblock %}

@@ -15,6 +15,8 @@ dependencies = [
     "aiosqlite>=0.20",
     "alembic>=1.14",
     "cryptography>=51.0.1",
+    "jinja2>=3.1",
+    "pyyaml>=6",
 ]
 
 [project.scripts]
