@@ -104,8 +104,12 @@ class ClaudeAgent:
         files = f".agent/{uuid4().hex}"
         await sandboxes.write_file(sandbox, f"{files}/prompt", task.prompt.encode())
         for skill in task.skills:
-            path = f"{files}/config/skills/{skill.name}/SKILL.md"
-            await sandboxes.write_file(sandbox, path, cli.skill_file(skill).encode())
+            folder = f"{files}/config/skills/{skill.name}"
+            await sandboxes.write_file(
+                sandbox, f"{folder}/SKILL.md", cli.skill_file(skill).encode()
+            )
+            for path, content in skill.files.items():
+                await sandboxes.write_file(sandbox, f"{folder}/{path}", content)
         args = cli.arguments(
             task.output_schema,
             tools=(*cli.REVIEW_TOOLS, *cli.EDIT_TOOLS) if task.allow_edits else cli.REVIEW_TOOLS,
@@ -115,7 +119,11 @@ class ClaudeAgent:
         # The output goes to a file, because a sandbox may drop part of a long stream.
         command = (
             f"{PATH_PREFIX}; files=$PWD/{files}; "
-            'mkdir -p "$files/config"; export CLAUDE_CONFIG_DIR="$files/config"; '
+            'mkdir -p "$files/config/skills"; '
+            # Writing a file loses the mode that made a skill's script executable.
+            'find "$files/config/skills" -type f -exec sh -c '
+            '\'for f; do head -c 2 "$f" | grep -q "^#!" && chmod +x "$f"; done\' _ {} +; '
+            'export CLAUDE_CONFIG_DIR="$files/config"; '
             f"cd {shlex.quote(task.workdir)} && "
             f'claude {shlex.join(args)} <"$files/prompt" >"$files/output" 2>"$files/errors"'
         )

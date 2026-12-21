@@ -134,7 +134,8 @@ class GitHubForge:
     # --- Setup ---------------------------------------------------------------------------
 
     def setup_steps(self) -> list[SetupStep]:
-        return [setup.STEP]
+        current = f"GitHub App {self._slug}" if self._client and self._slug else ""
+        return [setup.STEP.model_copy(update={"current": current})]
 
     def setup_redirect(
         self,

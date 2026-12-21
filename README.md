@@ -59,7 +59,7 @@ No repository is reviewed until you switch it on, even if the GitHub App has acc
 
 - **Repositories:** switch each one on or off. Open one to give it its own settings.
 - **Defaults:** how picky to be (only serious problems, balanced, everything), what to look for (bugs, security, performance, tests, maintainability, style, docs), and your own instructions. A repository can override the first two, and add to the instructions or replace them.
-- **Skills:** longer instructions that the agent loads when a change calls for them. Write one there or paste a `SKILL.md`, and switch it on or off per repository. A skill is a single file for now.
+- **Skills:** longer instructions that the agent loads when a change calls for them. Write one there, or upload a `SKILL.md` or a zip of one or more skill folders, scripts and other files included. Switch each on or off per repository.
 
 Your sign-in lasts 30 days. Changing `SETUP_TOKEN` signs everyone out. Anyone with the token can change every setting.
 

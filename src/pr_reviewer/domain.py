@@ -189,8 +189,11 @@ class Skill(_Model):
     """Instructions that the agent loads when a task calls for them."""
 
     name: str
+    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
+
     description: str  # when to use it
     content: str
+    files: dict[str, bytes] = {}  # what else is in its folder, by relative path
 
 
 class AgentTask(_Model):
@@ -247,6 +250,8 @@ class SetupStep(_Model):
     # The step finishes on another site (e.g. GitHub's App Manifest flow). The plugin must
     # implement `RedirectSetup`; the fields are inputs to the redirect and aren't stored.
     redirect_flow: bool = False
+    # What this step is set to now, if the plugin can say so in a few words. Never a secret.
+    current: str = ""
 
 
 class SetupRedirect(_Model):

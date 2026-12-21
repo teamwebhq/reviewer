@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from datetime import datetime
@@ -12,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.datastructures import UploadFile
 
 from pr_reviewer.db.models import ReviewRow, utcnow
 from pr_reviewer.domain import RepoInfo, RepoRef
@@ -31,6 +33,7 @@ from pr_reviewer.review_settings import (
     resolve,
     settings_from_form,
 )
+from pr_reviewer.skill_upload import MAX_UPLOAD_BYTES, read_skills
 from pr_reviewer.web.auth import Auth
 from pr_reviewer.web.render import read_form, render
 
@@ -86,6 +89,7 @@ class SettingsPages:
             ("/skills", "GET", self.skills),
             ("/skills", "POST", self.create_skill),
             ("/skills/new", "GET", self.new_skill),
+            ("/skills/upload", "POST", self.upload_skills),
             ("/skills/{name}", "GET", self.skill),
             ("/skills/{name}", "POST", self.save_skill),
             ("/skills/{name}/delete", "POST", self.delete_skill),
@@ -260,11 +264,44 @@ class SettingsPages:
 
     async def skills(self, request: Request) -> Response:
         self._auth.require(request)
-        return render("skills.html", skills=await self._store.skills())
+        return await self._skills_page(request.query_params.get("uploaded", ""))
+
+    async def _skills_page(self, uploaded: str = "", error: str = "") -> Response:
+        skills = await self._store.skills()
+        return render(
+            "skills.html",
+            status=400 if error else 200,
+            skills=skills,
+            uploaded=[s.name for s in skills if s.name in uploaded.split(",")],
+            error=error,
+        )
+
+    async def upload_skills(self, request: Request) -> Response:
+        self._auth.require(request)
+        size = request.headers.get("content-length", "")
+        too_large = f"Upload at most {MAX_UPLOAD_BYTES >> 20} MB."
+        if not size.isdecimal() or int(size) > MAX_UPLOAD_BYTES + 10_000:  # the form around it
+            return await self._skills_page(error=too_large)
+        async with request.form(max_files=1, max_fields=5) as form:
+            file = form.get("file")
+            data = await file.read() if isinstance(file, UploadFile) else b""
+            name = (file.filename or "") if isinstance(file, UploadFile) else ""
+        try:
+            if not data:
+                raise InvalidSettings("Choose a file first.")
+            skills = await asyncio.to_thread(read_skills, name, data)
+        except InvalidSettings as exc:
+            return await self._skills_page(error=str(exc))
+        for skill in skills:
+            await self._store.upload_skill(skill)
+        return RedirectResponse(
+            f"/skills?{urlencode({'uploaded': ','.join(s.name for s in skills)})}", 303
+        )
 
     @staticmethod
     def _skill_page(*, new: bool, error: str = "", **values: Any) -> Response:
-        fields = {"name": "", "description": "", "content": "", "on_by_default": True, **values}
+        fields = {"name": "", "description": "", "content": "", "on_by_default": True}
+        fields |= {"files": [], **values}
         return render("skill.html", status=400 if error else 200, new=new, error=error, **fields)
 
     async def new_skill(self, request: Request) -> Response:
@@ -286,6 +323,7 @@ class SettingsPages:
             description=row.description,
             content=row.content,
             on_by_default=row.on_by_default,
+            files=[(f.path, len(f.content)) for f in row.files],
         )
 
     async def save_skill(self, name: str, request: Request) -> Response:

@@ -5,13 +5,31 @@
 <h1>Skills</h1>
 <p class="muted">A skill is a longer set of instructions that the reviewer loads when a change calls for
 it, such as how you write migrations. Each repository can switch skills on or off.</p>
+{% if error %}<p class="note bad" role="alert">{{ error }} Nothing was saved.</p>
+{% elif uploaded %}<p class="note" role="status">Uploaded {{ uploaded | join(", ") }}.</p>{% endif %}
 {% if skills %}
 <ul class="rows">
 {% for skill in skills %}
 <li><div><a href="/skills/{{ skill.name }}">{{ skill.name }}</a><small>{{ skill.description }}</small></div>
-<small>{{ "On by default" if skill.on_by_default else "Off by default" }}</small></li>
+<small>{{ "On by default" if skill.on_by_default else "Off by default" }}{% if skill.files %} · {{ skill.files | length + 1 }} files{% endif %}</small></li>
 {% endfor %}
 </ul>
 {% endif %}
-<div class="actions"><a class="button" href="/skills/new">Add a skill</a></div>
+<div class="columns">
+<div class="card">
+<h3>Upload</h3>
+<p class="muted">A zip with a <code>SKILL.md</code> and the files that belong to it, or a zip of several such
+folders. A skill you already have is replaced.</p>
+<form method="post" action="/skills/upload" enctype="multipart/form-data">
+<label class="field"><span>Zip or SKILL.md</span>
+<input type="file" name="file" accept=".zip,.skill,.md,application/zip" required></label>
+<button>Upload</button>
+</form>
+</div>
+<div class="card">
+<h3>Write one here</h3>
+<p class="muted">For instructions that fit in a single text.</p>
+<div class="actions"><a class="button" href="/skills/new">Write a skill</a></div>
+</div>
+</div>
 {% endblock %}

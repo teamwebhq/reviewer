@@ -13,10 +13,10 @@ from typing import Any, NamedTuple
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pr_reviewer.db.models import ReviewSettingsRow, SkillRow, utcnow
+from pr_reviewer.db.models import ReviewSettingsRow, SkillFileRow, SkillRow, utcnow
 from pr_reviewer.domain import Finding, RepoRef, Skill
 
 DEFAULTS = ""  # the scope of the defaults. A repository's is "forge:owner/name".
@@ -103,7 +103,7 @@ class AutofixInfo(NamedTuple):
 
 
 AUTOFIX: dict[Autofix, AutofixInfo] = {
-    Autofix.OFF: AutofixInfo("Never", "Only when someone asks, in a reply or with /reviewer fix.", 101, 101),
+    Autofix.OFF: AutofixInfo("Never", "Only when someone asks for it.", 101, 101),
     Autofix.SERIOUS: AutofixInfo(
         "Serious problems it is sure about", "Smaller ones wait for your reply.", 60, 85
     ),
@@ -182,14 +182,23 @@ def resolve(defaults: ReviewSettings, own: ReviewSettings, skills: list[SkillRow
             defaults.resolve_conflicts if own.resolve_conflicts is None else own.resolve_conflicts
         ),
         skills=[
-            Skill(name=s.name, description=s.description, content=s.content)
+            Skill(
+                name=s.name,
+                description=s.description,
+                content=s.content,
+                files={f.path: f.content for f in s.files},
+            )
             for s in skills
             if own.skills.get(s.name, s.on_by_default)
         ],
     )
 
 
-def parse_skill(name: str, description: str, content: str) -> Skill:
+def skill_slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def parse_skill(name: str, description: str, content: str, *, fallback_name: str = "") -> Skill:
     """Accepts a whole SKILL.md as the content: what its header says fills the empty fields."""
     content = content.replace("\r\n", "\n").strip()
     if header := re.match(r"---\n(.*?)\n---(?:\n|$)", content, re.DOTALL):
@@ -202,13 +211,14 @@ def parse_skill(name: str, description: str, content: str) -> Skill:
             # A header is only there when a whole file was just pasted, so it is the newer one.
             description = str(fields.get("description") or description)
             content = content[header.end() :].strip()
+    name = name or fallback_name
     name, description = name.strip(), " ".join(description.split())
     if not SKILL_NAME.fullmatch(name) or len(name) > 64:
         raise InvalidSettings(
             "Give the skill a name of up to 64 lowercase letters, digits and single hyphens."
         )
-    if name == "new":  # its page would be the one for adding a skill
-        raise InvalidSettings("Choose another name than “new”.")
+    if name in ("new", "upload"):  # these pages exist already
+        raise InvalidSettings(f"Choose another name than “{name}”.")
     if not description or len(description) > 1024:
         raise InvalidSettings("Describe when to use the skill, in at most 1,024 characters.")
     if not content or len(content) > MAX_TEXT:
@@ -264,7 +274,24 @@ class ReviewSettingsStore:
         async with self._sessions() as session:
             return await session.get(SkillRow, name)
 
+    async def upload_skill(self, skill: Skill) -> bool:
+        """Add a skill, or replace the one with its name, files included. Who uses it stays as it
+        was. Returns whether it is new."""
+        async with self._sessions.begin() as session:
+            row = await session.get(SkillRow, skill.name)
+            new = row is None
+            row = row or SkillRow(name=skill.name, on_by_default=True)
+            row.description, row.content = skill.description, skill.content
+            row.updated_at = utcnow()
+            old = {f.path: f for f in row.files}
+            row.files = [old.get(path) or SkillFileRow(path=path) for path in skill.files]
+            for file in row.files:
+                file.content = skill.files[file.path]
+            session.add(row)
+        return new
+
     async def save_skill(self, skill: Skill, *, on_by_default: bool, new: bool) -> None:
+        """Save what the form has. That leaves the skill's other files alone."""
         async with self._sessions.begin() as session:
             row = await session.get(SkillRow, skill.name)
             if new and row is not None:
@@ -276,7 +303,8 @@ class ReviewSettingsStore:
 
     async def delete_skill(self, name: str) -> None:
         async with self._sessions.begin() as session:
-            await session.execute(delete(SkillRow).where(SkillRow.name == name))
+            if skill := await session.get(SkillRow, name):
+                await session.delete(skill)
             for row in await session.scalars(select(ReviewSettingsRow)):
                 # Otherwise a later skill with the same name would inherit these choices.
                 if name in row.data.get("skills", {}):

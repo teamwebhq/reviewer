@@ -8,12 +8,25 @@
 {% else %}These apply to every repository that doesn't have its own.{% endif %}</p>
 {% if error %}<p class="note bad" role="alert">{{ error }} Nothing was saved.</p>
 {% elif saved %}<p class="note" role="status">Saved. This applies from the next review.</p>{% endif %}
-<form method="post" action="{{ action }}">
+<form method="post" action="{{ action }}" id="settings">
 {% if is_repo %}
 <label class="master"><input type="checkbox" class="switch" name="enabled"{% if own.enabled %} checked{% endif %}>
 <span>Review pull requests in this repository</span></label>
 {% endif %}
 
+<div class="split">
+<nav class="sections" aria-label="Settings">
+<a href="#review">Review</a>
+<a href="#changes">Fixes and conflicts</a>
+<a href="#instructions">Instructions</a>
+{% if is_repo %}
+<a href="#skills">Skills</a>
+<a href="#learned">What it has learned</a>
+{% endif %}
+</nav>
+<div>
+
+<section id="review" class="columns">
 <fieldset><legend>How picky</legend>
 {% if is_repo %}
 <label class="choice"><input type="radio" name="pickiness" value=""{% if not own.pickiness %} checked{% endif %}>
@@ -40,7 +53,9 @@
 {% endfor %}
 </div>
 </fieldset>
+</section>
 
+<section id="changes" class="columns">
 <fieldset><legend>Fix without being asked</legend>
 <p class="muted">One commit per finding, pushed to the pull request's branch.</p>
 {% if is_repo %}
@@ -62,20 +77,26 @@ sure how, it comments instead.</p>
 {% endif %}
 <label class="choice"><input type="radio" name="resolve_conflicts" value="on"{% if own.resolve_conflicts %} checked{% endif %}><span>On</span></label>
 <label class="choice"><input type="radio" name="resolve_conflicts" value="off"{% if own.resolve_conflicts is false or (not is_repo and not own.resolve_conflicts) %} checked{% endif %}>
-<span>Off<small>Only when someone comments <code>/reviewer resolve</code></small></span></label>
+<span>Off<small>Only when someone asks for it</small></span></label>
 </fieldset>
+<p class="muted wide">People who can push may always ask, whatever you choose here: with
+<code>/reviewer fix</code> or <code>/reviewer resolve</code> on the pull request, or in a reply.</p>
+</section>
 
-<h2 id="instructions">Your instructions</h2>
+<section id="instructions">
+<h2 id="own-instructions">Your instructions</h2>
 <p class="muted">In your own words: what matters {{ "in this repository" if is_repo else "to you" }}, what to leave alone, how to
 phrase comments. The repository's own <code>CLAUDE.md</code> is read as well, if the agent is Claude.</p>
-<textarea name="instructions" rows="10" aria-labelledby="instructions" placeholder="For example: every view that changes data must check permissions. Ignore anything under vendor/.">{{ own.instructions }}</textarea>
+<textarea name="instructions" rows="16" aria-labelledby="own-instructions" placeholder="For example: every view that changes data must check permissions. Ignore anything under vendor/.">{{ own.instructions }}</textarea>
 {% if is_repo and (defaults.instructions or own.ignore_default_instructions) %}
 <details><summary class="muted">The default instructions come first</summary><pre>{{ defaults.instructions or "(none)" }}</pre></details>
 <label class="choice"><input type="checkbox" name="ignore_default_instructions" value="1"{% if own.ignore_default_instructions %} checked{% endif %}>
 <span>Leave out the default instructions here</span></label>
 {% endif %}
+</section>
 
 {% if is_repo %}
+<section id="skills">
 <h2>Skills</h2>
 {% if skills %}
 <ul class="rows">
@@ -90,25 +111,46 @@ phrase comments. The repository's own <code>CLAUDE.md</code> is read as well, if
 {% endfor %}
 </ul>
 {% else %}
-<p class="muted">You have no skills yet. <a href="/skills/new">Add one</a></p>
+<p class="muted">You have no skills yet. <a href="/skills">Add one</a></p>
 {% endif %}
-{% endif %}
-<div class="actions"><button>Save</button></div>
-</form>
+</section>
 
-{% if is_repo %}
-<h2 id="learned">What it has learned</h2>
+<section id="learned">
+<h2>What it has learned</h2>
 <p class="muted">When someone dismisses a comment and says why, later reviews of this repository take that
 into account{% if learned | length >= 30 %}. These are the latest 30, which is all it uses{% endif %}.</p>
 {% if learned %}
 <ul class="rows">
 {% for finding, number in learned %}
 <li><div>{{ finding.dismissed_because }}<small>{{ finding.title }} · #{{ number }}</small></div>
-<form method="post" action="{{ action }}"><button class="plain" name="forget" value="{{ finding.id }}" aria-label="Forget: {{ finding.dismissed_because }}">Forget</button></form></li>
+<button class="plain" form="forget" name="forget" value="{{ finding.id }}" aria-label="Forget: {{ finding.dismissed_because }}">Forget</button></li>
 {% endfor %}
 </ul>
 {% else %}
 <p class="muted">Nothing yet.</p>
 {% endif %}
+</section>
 {% endif %}
+
+<div class="actions save"><button>Save</button></div>
+</div>
+</div>
+</form>
+{% if is_repo %}<form method="post" action="{{ action }}" id="forget"></form>{% endif %}
+<script>
+// Shows one section at a time. Without scripts they are all there, below each other.
+const links = [...document.querySelectorAll(".sections a")];
+const form = document.getElementById("settings");
+function show() {
+  const current = links.find(a => a.hash === location.hash) || links[0];
+  for (const a of links) {
+    a.toggleAttribute("aria-current", a === current);
+    document.querySelector(a.hash).hidden = a !== current;
+  }
+  form.querySelector(".save").hidden = current.hash === "#learned";
+  form.setAttribute("action", {{ action | tojson }} + current.hash);  // come back to it after saving
+}
+addEventListener("hashchange", () => { show(); scrollTo(0, 0); });
+show();
+</script>
 {% endblock %}

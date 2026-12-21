@@ -193,6 +193,7 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         app.state.sessions = sessions
         app.state.plugins = loaded
         app.state.queue = queue
+        app.state.review_settings = review_settings
         if settings.start_worker:
             await queue.start()
         try:

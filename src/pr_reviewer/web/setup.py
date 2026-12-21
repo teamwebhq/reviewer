@@ -3,17 +3,30 @@
 from __future__ import annotations
 
 import secrets
+from typing import Literal, NamedTuple
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
 from pr_reviewer.config import Settings
-from pr_reviewer.domain import SetupStep
+from pr_reviewer.domain import SetupField, SetupStep
 from pr_reviewer.plugin_settings import PluginSettings, SettingsError
 from pr_reviewer.plugins.interfaces import Plugin, PluginError, RedirectSetup
 from pr_reviewer.plugins.loader import KINDS, Plugins, load
 from pr_reviewer.web.auth import Auth
 from pr_reviewer.web.render import read_form, render
+
+
+class FieldView(NamedTuple):
+    field: SetupField
+    state: Literal["environment", "saved", "empty"]
+    value: str  # only ever filled in for fields that aren't secret
+
+
+class StepView(NamedTuple):
+    step: SetupStep
+    fields: list[FieldView]
+    done: bool
 
 
 class SetupWizard:
@@ -41,17 +54,21 @@ class SetupWizard:
                     return plugin, step
         raise HTTPException(404, "no such setup step")
 
-    async def _apply(self, kind: str, options: dict[str, str]) -> None:
+    async def _apply(self, kind: str, options: dict[str, str], *, remove: str = "") -> None:
         """Save options and restart the plugin with them. If it won't start, save nothing."""
         name = getattr(self.settings, kind)
+        saved = await self.store.get(kind, name)
+        saved.pop(remove, None)
         merged = {
-            **await self.store.get(kind, name),
+            **saved,
             **options,
             **self.settings.plugin_options(kind),
         }
         fresh = await load(kind, name, merged)
         try:
             await self.store.save(kind, name, options)
+            if remove:
+                await self.store.remove(kind, name, remove)
         except BaseException:
             await fresh.aclose()
             raise
@@ -66,10 +83,24 @@ class SetupWizard:
         sections = []
         for kind in KINDS:
             plugin: Plugin = getattr(self.plugins, kind)
-            # Saved values never go back to the browser, only the fact that they are there.
-            saved = set(await self.store.get(kind, getattr(self.settings, kind)))
-            sections.append((kind, plugin.name, saved, plugin.setup_steps()))
+            saved = await self.store.get(kind, getattr(self.settings, kind))
+            fixed = self.settings.plugin_options(kind)
+            steps = [self._view(step, saved, fixed) for step in plugin.setup_steps()]
+            sections.append((kind, plugin.name, steps))
         return render("setup.html", sections=sections)
+
+    @staticmethod
+    def _view(step: SetupStep, saved: dict[str, str], fixed: dict[str, str]) -> StepView:
+        fields = []
+        for field in step.fields:
+            # A redirect step's fields are inputs to the redirect. They are never saved.
+            found = {} if step.redirect_flow else {**saved, **fixed}
+            value = found.get(field.name, "")
+            state = "environment" if field.name in fixed else "saved" if value else "empty"
+            # A saved secret never goes back to the browser, only the fact that it is there.
+            fields.append(FieldView(field, state, "" if field.secret else value))
+        done = bool(step.current) or any(f.state != "empty" for f in fields)
+        return StepView(step, fields, done)
 
     async def submit(self, kind: str, step_id: str, request: Request) -> Response:
         self.auth.require(request)
@@ -79,7 +110,12 @@ class SetupWizard:
         try:
             if step.redirect_flow:
                 return self._redirect(plugin, kind, step, values, request)
-            await self._apply(kind, values)
+            if remove := form.get("remove", ""):
+                if remove not in {f.name for f in step.fields if not f.required}:
+                    raise PluginError("that can't be removed, only changed")
+                await self._apply(kind, {}, remove=remove)
+            else:
+                await self._apply(kind, values)
         except (PluginError, SettingsError) as exc:
             return problem(exc)
         return RedirectResponse("/setup", 303)

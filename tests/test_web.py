@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import io
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -190,3 +192,76 @@ def test_pushing_settings(client: TestClient) -> None:
     page = client.post(URL, data={"autofix": "off", "resolve_conflicts": "off"}).text
     assert 'name="resolve_conflicts" value="off" checked' in page
     assert 'name="autofix" value="off" checked' in page
+
+
+def make_zip(files: dict[str, str]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, text in files.items():
+            archive.writestr(name, text)
+    return buffer.getvalue()
+
+
+SKILL = "---\nname: views\ndescription: For views\n---\nSee rules.md"
+
+
+def upload(client: TestClient, data: bytes, name: str = "skills.zip"):
+    return client.post("/skills/upload", files={"file": (name, data)})
+
+
+async def _skills(client: TestClient) -> dict:
+    policy = await client.app.state.review_settings.policy(  # type: ignore[attr-defined]
+        RepoRef(forge="fake", owner="acme", name="app")
+    )
+    return {s.name: s for s in policy.skills}
+
+
+def test_upload_skills(client: TestClient) -> None:
+    files = {
+        "pack/views/SKILL.md": SKILL,
+        "pack/views/rules.md": "One.",
+        "pack/views/examples/SKILL.md": "not a skill of its own",
+        "pack/API Rules/SKILL.md": "---\ndescription: For APIs\n---\nBe careful.",
+        "__MACOSX/pack/views/._SKILL.md": "junk",
+        "README.md": "about the pack",
+    }
+    page = upload(client, make_zip(files)).text
+    assert "Uploaded api-rules, views." in page and "3 files" in page
+    skills = client.portal.call(_skills, client)  # type: ignore[union-attr]
+    assert skills["views"].files == {
+        "rules.md": b"One.",
+        "examples/SKILL.md": b"not a skill of its own",
+    }
+    assert skills["api-rules"].content == "Be careful."
+    assert "rules.md" in client.get("/skills/views").text
+
+    # Editing keeps the other files, uploading replaces them, and neither switches it on again.
+    client.post("/skills/views", data={"description": "Other", "content": "New."})
+    skills = client.post(URL, data={"skill:views": "on"}) and client.portal.call(_skills, client)  # type: ignore[union-attr]
+    assert len(skills["views"].files) == 2
+    page = upload(client, make_zip({"SKILL.md": SKILL, "rules.md": "Two."})).text
+    assert "Off by default" in page
+    skills = client.portal.call(_skills, client)  # type: ignore[union-attr]
+    assert skills["views"].files == {"rules.md": b"Two."}
+    client.post("/skills/views/delete")
+    assert "Uploaded solo." in upload(client, b"---\ndescription: d\n---\nx", "Solo.md").text
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "says"),
+    [
+        ("a.zip", make_zip({"notes.txt": "x"}), "no SKILL.md"),
+        ("a.zip", make_zip({"SKILL.md": SKILL, "../evil": "x"}), "bad path"),
+        ("a.zip", make_zip({"SKILL.md": SKILL, "/etc/x": "x"}), "bad path"),
+        ("a.zip", make_zip({"a/SKILL.md": SKILL, "b/SKILL.md": SKILL}), "same name"),
+        ("a.zip", make_zip({"views/SKILL.md": "no description"}), "views/SKILL.md: Describe"),
+        ("a.zip", make_zip({"SKILL.md": SKILL, "big": "0" * (21 << 20)}), "too large"),
+        ("a.zip", make_zip({"SKILL.md": SKILL})[:-30], "Upload a zip"),
+        ("a.exe", b"MZ", "Upload a zip"),
+        ("a.zip", b"", "Choose a file"),
+    ],
+)
+def test_bad_uploads(client: TestClient, name: str, data: bytes, says: str) -> None:
+    response = upload(client, data, name)
+    assert response.status_code == 400 and says in response.text
+    assert client.portal.call(_skills, client) == {}  # type: ignore[union-attr]

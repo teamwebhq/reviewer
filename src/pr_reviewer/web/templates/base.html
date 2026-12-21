@@ -16,7 +16,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
 header { border-bottom: 1px solid var(--line); background: var(--panel); }
-header > div, main { max-width: 54rem; margin: auto; padding: 0 1.25rem; }
+header > div, main { max-width: 72rem; margin: auto; padding: 0 1.25rem; }
 header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
 header a { color: var(--muted); text-decoration: none; padding: .85rem 0; border-bottom: 2px solid transparent; }
 header a:hover { color: var(--ink); }
@@ -34,7 +34,7 @@ code { font: .9em ui-monospace, monospace; }
 .rows > li { display: flex; align-items: center; gap: 1rem; padding: .7rem 1rem; }
 .rows > li + li { border-top: 1px solid var(--line); }
 .rows > li > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.rows a { color: inherit; font-weight: 550; text-decoration: none; }
+.rows a:not(small a) { color: inherit; font-weight: 550; text-decoration: none; }
 .rows a:hover { text-decoration: underline; }
 .rows small { display: block; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1.25rem 0 0; }
@@ -53,7 +53,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); margin: .
 .field > span { display: block; font-weight: 550; margin-bottom: .25rem; }
 .choice { display: flex; gap: .65rem; padding: .3rem 0; max-width: 42rem; }
 .choice small { display: block; }
-fieldset { border: 0; margin: 2.25rem 0 0; padding: 0; min-width: 0; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 legend { font-size: 1.05rem; font-weight: 700; margin: 0 0 .35rem; padding: 0; }
 .nested { margin-left: 1.65rem; }
 form:has([name=own_kinds][value=""]:checked) .nested.kinds { display: none; }
@@ -67,6 +67,35 @@ button.switch[aria-checked=true]::after, input.switch:checked::after { backgroun
 .actions { display: flex; gap: 1rem; margin-top: 2rem; }
 details { margin-top: .75rem; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0; padding: .75rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font: .875rem/1.5 ui-monospace, monospace; }
+[hidden] { display: none !important; }
+.split { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 3rem; margin-top: 2rem; }
+.sections { display: flex; flex-direction: column; gap: .15rem; position: sticky; top: 1.5rem; align-self: start; }
+.sections a { color: var(--muted); text-decoration: none; padding: .45rem .75rem; border-radius: 6px; }
+.sections a:hover { color: var(--ink); }
+.sections a[aria-current] { color: var(--ink); font-weight: 550; background: light-dark(#ebefec, #262b29); }
+.split section > h2:first-child { margin-top: 0; }
+.split section:not([hidden]) ~ section { margin-top: 2.25rem; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 2rem 3rem; align-items: start; }
+.columns .wide { grid-column: 1 / -1; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.25rem 1.25rem; margin: .75rem 0; max-width: 46rem; }
+.card h3 { margin-top: 0; }
+.columns:has(> .card) { gap: 1rem; margin-top: 1.5rem; }
+.columns > .card { margin: 0; height: 100%; }
+.ok { color: var(--accent); font-weight: 550; }
+.ok::before { content: "✓ "; }
+details.setting { margin: 0; }
+.setting > summary { display: flex; align-items: center; gap: 1rem; cursor: pointer; list-style: none; }
+.setting > summary::-webkit-details-marker { display: none; }
+.setting > summary > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.change { border: 1px solid var(--control); border-radius: 6px; padding: .3rem .8rem; font-size: .9rem; }
+.setting > summary:hover .change { border-color: var(--accent); color: var(--accent); }
+.setting[open] > summary .change { font-size: 0; }
+.setting[open] > summary .change::after { content: "Cancel"; font-size: .9rem; }
+@media (max-width: 48rem) {
+  .split { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .sections { flex-direction: row; position: static; overflow-x: auto; }
+  .sections a { white-space: nowrap; }
+}
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
 </style>
 </head>

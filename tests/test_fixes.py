@@ -49,7 +49,8 @@ class WorkingAgent(WatchingAgent):
 def agent() -> WorkingAgent:
     agent = WorkingAgent()
     agent.commands = {
-        "Subtracts": "sed -i.bak 's/a - b/a + b/' app.py && rm app.py.bak",
+        "Subtracts": "sed -i.bak 's/a - b/a + b/' app.py && rm app.py.bak "
+        "&& mkdir __pycache__ && touch __pycache__/app.pyc",
         "Undocumented": "echo '# adds' >> app.py",
         "Doubtful": "echo junk > junk.txt",
     }
@@ -129,6 +130,7 @@ async def test_fixes_what_it_is_sure_about(app: App, forge: LocalForge, tmp_path
         git(forge.path, "am", "-q", str(tmp_path / "fix.patch"))
     assert (forge.path / "app.py").read_text().endswith("return a + b\n# adds\n")
     assert not (forge.path / "junk.txt").exists()
+    assert not (forge.path / "__pycache__").exists()
     assert await app.statuses() == {
         "Subtracts": "fixed",
         "Undocumented": "fixed",

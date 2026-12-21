@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}{{ "Add a skill" if new else name }}{% endblock %}
+{% block title %}{{ "Write a skill" if new else name }}{% endblock %}
 {% block tab %}Skills{% endblock %}
 {% block main %}
-<h1>{{ "Add a skill" if new else name }}</h1>
+<h1>{{ "Write a skill" if new else name }}</h1>
 {% if new %}<p class="muted">Have a <code>SKILL.md</code> already? Paste all of it under Instructions and leave the
 name and description empty.</p>{% endif %}
 {% if error %}<p class="note bad" role="alert">{{ error }} Nothing was saved.</p>{% endif %}
@@ -16,6 +16,11 @@ name and description empty.</p>{% endif %}
 <small>The reviewer decides by this line whether to load the skill.</small></label>
 <label class="field"><span>Instructions</span>
 <textarea name="content" rows="18" required>{{ content }}</textarea></label>
+{% if files %}
+<p><strong>Other files</strong></p>
+<ul class="rows">{% for path, size in files %}<li><code>{{ path }}</code><small>{{ size | filesizeformat }}</small></li>{% endfor %}</ul>
+<p class="muted">To change these, <a href="/skills">upload</a> the skill again.</p>
+{% endif %}
 <label class="choice"><input type="checkbox" name="on_by_default" value="1"{% if on_by_default %} checked{% endif %}>
 <span>On by default<small>For every repository that doesn't say otherwise</small></span></label>
 <div class="actions"><button>Save</button></div>

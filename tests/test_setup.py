@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, text
 
 from pr_reviewer.app import create_app
 from pr_reviewer.config import Settings
-from pr_reviewer.domain import SetupRedirect, SetupResult, SetupStep
+from pr_reviewer.domain import SetupField, SetupRedirect, SetupResult, SetupStep
 from pr_reviewer.plugins.fakes import FakeForge
 from pr_reviewer.plugins.loader import Plugins, load_all
 
@@ -49,7 +49,7 @@ def test_saves_encrypted_applies_now_and_after_a_restart(
     client.get("/setup?token=open-sesame")
     response = client.post(STEP, data={"webhook_secret": "tell-no-one"})
     assert response.status_code == 200
-    assert "Leave empty to keep it" in response.text
+    assert 'class="ok">Saved' in response.text
     assert "tell-no-one" not in response.text
     assert client.app.state.plugins.forge.webhook_secret == b"tell-no-one"  # type: ignore[attr-defined]
 
@@ -73,6 +73,36 @@ def test_refuses_to_store_secrets_under_the_default_key(tmp_path: Path) -> None:
         response = client.post(STEP, data={"webhook_secret": "x"})
         assert response.status_code == 400
         assert "ENCRYPTION_KEY" in response.text
+
+
+class OptionalFieldForge(FakeForge):
+    def setup_steps(self) -> list[SetupStep]:
+        model = SetupField(name="model", label="Model", secret=False, required=False)
+        key = SetupField(name="webhook_secret", label="Key")
+        return [SetupStep(id="webhook", title="Options", fields=[key, model])]
+
+
+async def test_shows_what_is_saved(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def load(kind: str, name: str, options: dict[str, str]) -> FakeForge:
+        return OptionalFieldForge(options)
+
+    monkeypatch.setattr("pr_reviewer.web.setup.load", load)
+    kinds = {"forge": "fake", "sandbox": "fake", "agent": "fake", "store": "memory"}
+    plugins = await load_all(kinds, {})
+    plugins.forge = OptionalFieldForge()
+    with TestClient(create_app(settings, plugins=plugins)) as client:
+        assert "Change" not in client.get("/setup?token=open-sesame").text
+        page = client.post(STEP, data={"webhook_secret": "hush", "model": "opus<"}).text
+        assert "hush" not in page and "opus&lt;" in page and page.count(">Change<") == 2
+        # One field at a time leaves the other alone.
+        assert "sonnet" in client.post(STEP, data={"model": "sonnet"}).text
+        assert plugins.forge.webhook_secret == b"hush"  # type: ignore[attr-defined]
+        page = client.post(STEP, data={"remove": "model"}).text
+        assert "sonnet" not in page and "Not set" in page
+        assert client.post(STEP, data={"remove": "webhook_secret"}).status_code == 400
+        monkeypatch.setenv("PLUGIN_FORGE_WEBHOOK_SECRET", "from-env")
+        page = client.get("/setup").text
+        assert "PLUGIN_FORGE_WEBHOOK_SECRET" in page and "from-env" not in page
 
 
 class RedirectingForge(FakeForge):

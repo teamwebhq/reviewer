@@ -79,13 +79,21 @@ async def test_review_gets_a_shell_but_no_edit_tools(
 async def test_skills_are_where_claude_looks(
     agent: ClaudeAgent, provider: FakeSandboxProvider, sandbox: Sandbox
 ) -> None:
-    skill = Skill(name="migrations", description='Use for: "schema" changes', content="Be careful.")
+    skill = Skill(
+        name="migrations",
+        description='Use for: "schema" changes',
+        content="Be careful.",
+        files={"bin/check.sh": b"#!/bin/sh\n", "notes.md": b"x"},
+    )
     await agent.run(provider, sandbox, task("hi").model_copy(update={"skills": [skill]}))
     find = "cat .agent/*/config/skills/migrations/SKILL.md"
     text = "".join([e.data async for e in provider.exec(sandbox, find)])
     _, header, content = text.split("---\n")
     assert yaml.safe_load(header) == {"name": skill.name, "description": skill.description}
     assert content.strip() == "Be careful."
+    find = "cd .agent/*/config/skills/migrations && find . -type f -perm -u+x"
+    text = "".join([e.data async for e in provider.exec(sandbox, find)])
+    assert text.split() == ["./bin/check.sh"]
 
 
 async def test_task_settings_reach_the_cli(

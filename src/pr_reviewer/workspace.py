@@ -28,6 +28,14 @@ CLONE_TIMEOUT_S = 900
 IDENTITY = "-c user.name=reviewer -c user.email=reviewer@localhost"
 
 
+# What tools leave behind when the agent runs something. Not every repository ignores it all, and
+# it has no place in a commit. This only affects files that aren't tracked yet.
+LEFTOVERS = (
+    "__pycache__/ *.py[cod] .pytest_cache/ .mypy_cache/ .ruff_cache/ .tox/ .venv/ .coverage "
+    "node_modules/ .npm/ .DS_Store *.orig *.rej"
+)
+
+
 class CommandFailed(Exception):
     pass
 
@@ -106,6 +114,10 @@ async def open_workspace(plugins: Plugins, pr: PullRequest) -> AsyncIterator[Wor
             log.exception("could not destroy sandbox %s", sandbox.id)
 
 
+def _quoted(words: str) -> str:
+    return " ".join(shlex.quote(word) for word in words.split())
+
+
 async def _check_out(plugins: Plugins, sandbox: Sandbox, pr: PullRequest) -> tuple[str, str]:
     credentials = await plugins.forge.clone_credentials(pr.ref.repo)
     head, base = shlex.quote(pr.head_sha), shlex.quote(pr.base_sha)
@@ -118,7 +130,8 @@ async def _check_out(plugins: Plugins, sandbox: Sandbox, pr: PullRequest) -> tup
         plugins.sandbox,
         sandbox,
         f"git clone -q --no-checkout {shlex.quote(credentials.url)} {WORKDIR} && "
-        f"cd {WORKDIR} && git fetch -q origin {head} {base} && "
+        f"cd {WORKDIR} && printf '%s\\n' {_quoted(LEFTOVERS)} >>.git/info/exclude && "
+        f"git fetch -q origin {head} {base} && "
         f"git checkout -q -B pr {head} && tip=$({tip}) && echo $tip && git merge-base $tip {head}",
         env=git_auth(credentials),
         timeout_s=CLONE_TIMEOUT_S,

@@ -98,6 +98,20 @@ class SkillRow(Base):
     on_by_default: Mapped[bool]
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    files: Mapped[list[SkillFileRow]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", order_by="SkillFileRow.path"
+    )
+
+
+class SkillFileRow(Base):
+    """A file next to a skill's SKILL.md."""
+
+    __tablename__ = "skill_files"
+
+    skill: Mapped[str] = mapped_column(ForeignKey("skills.name"), primary_key=True)
+    path: Mapped[str] = mapped_column(String(255), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
 
 class ReviewRow(Base):
     """A finished review of one commit of a pull request."""

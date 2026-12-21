@@ -43,6 +43,11 @@ class PluginSettings:
                     f"can't decrypt the saved {kind} settings: ENCRYPTION_KEY has changed"
                 ) from None
 
+    async def remove(self, kind: str, plugin: str, name: str) -> None:
+        async with self._sessions.begin() as session:
+            if row := await session.get(PluginSetting, (kind, plugin, name)):
+                await session.delete(row)
+
     async def save(self, kind: str, plugin: str, options: Mapping[str, str]) -> None:
         self.check_writable()
         async with self._sessions.begin() as session:
