@@ -50,7 +50,7 @@ class Classification(BaseModel):
 
 
 class Answer(BaseModel):
-    answer: str = Field(description="Your reply, in Markdown. Short and direct")
+    answer: str = Field(description="Your reply: at most 120 words")
 
 
 class Fix(BaseModel):
@@ -135,6 +135,9 @@ Answer this reply by {event.author}:
 Look at the code before you answer, and run something if that settles the matter. If they are
 right and your finding was wrong, say so plainly. Don't change any files, and don't offer to do
 things other than fixing this finding.
+
+This is a comment thread, so write like a colleague would: the answer first, then only the reason
+that matters most. At most 120 words, without headings, bold text or a recap of what you checked.
 """
 
 
@@ -210,7 +213,7 @@ class Replier:
 
     async def _dismiss(self, event: CommentReplied, finding: FindingRow, reason: str) -> None:
         await self._findings.dismiss(finding, reason)
-        note = f" I'll keep in mind for this repository: {reason}" if reason else ""
+        note = f" Noted for later reviews of this repository: {reason}" if reason else ""
         await self._plugins.forge.reply(event.comment, f"Dismissed.{note}")
         await self._resolve(event)
         pr = await self._plugins.forge.get_pull_request(event.comment.pr)
