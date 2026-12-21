@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}#{{ ref.number }} {{ about.title or ref.repo.full_name }}{% endblock %}
 {% block tab %}{% endblock %}
-{% macro picture(name, alt) %}<a href="/screenshots/{{ name }}.png" target="_blank"><img src="/screenshots/{{ name }}.png" alt="{{ alt }}" loading="lazy"></a>{% endmacro %}
+{% macro picture(name, alt) %}<a href="/screenshots/{{ name }}.png" target="_blank"><img src="/screenshots/{{ name }}.png" alt="{{ alt }}"></a>{% endmacro %}
 {% macro hunk(h) %}
 <figure class="hunk"><figcaption>{{ h.path }}<span>line {{ h.line }}</span></figcaption>
 <pre>{% for line in h.lines %}<span class="{{ {'+': 'add', '-': 'del'}.get(line[:1], '') }}">{{ line or " " }}
@@ -91,7 +91,7 @@ section + section { margin-top: 3.25rem !important; }
 <h3>Step by step</h3>
 {% for step in tour.data.steps %}
 <div class="step">
-<div><h3>{{ loop.index }}. {{ step.title }}</h3>{{ step.explanation | prose }}</div>
+<div><h3>{{ loop.index }}. {{ step.title | inline }}</h3>{{ step.explanation | prose }}</div>
 <div>{% for id in step.hunks if id in hunks %}{{ hunk(hunks[id]) }}{% endfor %}</div>
 </div>
 {% endfor %}
@@ -114,7 +114,7 @@ section + section { margin-top: 3.25rem !important; }
 {% if findings %}
 <ul class="rows">
 {% for f in findings %}
-<li class="block"><strong>{{ f.title }}</strong> <span class="tag {{ f.status }}">{{ f.status | capitalize }}{% if f.fixed_in %} in {{ f.fixed_in[:7] }}{% endif %}</span>
+<li class="block"><strong>{{ f.title | inline }}</strong> <span class="tag {{ f.status }}">{{ f.status | capitalize }}{% if f.fixed_in %} in {{ f.fixed_in[:7] }}{% endif %}</span>
 <small>{{ f.file }}:{{ f.line }} · {{ f.category }} · severity {{ f.severity }} · confidence {{ f.confidence }}</small>
 {{ f.body | prose }}
 {% if f.dismissed_because %}<p class="muted">Dismissed because: {{ f.dismissed_because }}</p>{% endif %}
@@ -158,7 +158,7 @@ section + section { margin-top: 3.25rem !important; }
 {{ explored.data.summary | prose }}
 {% for step in explored.data.steps %}
 <div class="step">
-<div><h3>{{ step.title }}</h3>
+<div><h3>{{ step.title | inline }}</h3>
 <span class="tag {{ step.result }}">{{ {"works": "Works", "problem": "Problem", "unclear": "Unclear"}[step.result] }}</span>
 {{ step.detail | prose }}</div>
 {% if step.picture %}<div class="shot">{{ picture(step.picture, step.title) }}</div>{% endif %}
@@ -174,7 +174,7 @@ section + section { margin-top: 3.25rem !important; }
 <p class="muted">Not needed for this pull request to be merged.</p>
 {% for s in explored.data.suggestions %}
 <div class="step">
-<div><h3>{{ s.title }}</h3>
+<div><h3>{{ s.title | inline }}</h3>
 <span class="tag">{{ s.where }}{{ " · part of this change" if s.about_change else " · was there before" }}</span>
 {{ s.detail | prose }}</div>
 {% if s.picture %}<div class="shot">{{ picture(s.picture, s.title) }}</div>{% endif %}
@@ -213,7 +213,7 @@ section + section { margin-top: 3.25rem !important; }
 <section id="activity">
 <h2>What I did</h2>
 {% if activity %}
-<ol class="log">{% for a in activity %}<li><time datetime="{{ a.at.isoformat() }}Z">{{ a.at.strftime("%d %b %H:%M") }} UTC</time><span>{{ a.text }}</span></li>{% endfor %}</ol>
+<ol class="log">{% for a in activity %}<li><time datetime="{{ a.at.isoformat() }}Z">{{ a.at.strftime("%d %b %H:%M") }} UTC</time><span>{{ a.text | inline }}</span></li>{% endfor %}</ol>
 {% else %}<p class="muted">Nothing yet.</p>{% endif %}
 {% if cost %}<p class="muted">Reviews, explanation and exploration used ${{ "%.2f" | format(cost) }} worth of tokens at API prices. Fixes and replies aren't counted.</p>{% endif %}
 </section>

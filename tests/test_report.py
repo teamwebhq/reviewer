@@ -63,6 +63,7 @@ async def test_report(app: App, agent: WorkingAgent, forge: LocalForge, plugins)
     kinds = [t.kind.value for t in agent.tasks]
     assert kinds[0] == "review" and sorted(kinds[1:]) == ["explore", "walkthrough"]
     [tour] = [t for t in agent.tasks if t.kind.value == "walkthrough"]
+    assert "already" in tour.prompt and "- Undocumented\n" in tour.prompt
     assert "Dependencies, added: flask (requirements.txt)" in tour.prompt
     status, html = await page(app)
     assert status == 200

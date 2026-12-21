@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pr_reviewer.domain import AgentTask, AgentTaskKind, PullRequest, PullRequestRef
 from pr_reviewer.environment import App, Environments
+from pr_reviewer.findings import OPEN, Findings
 from pr_reviewer.plugins.interfaces import PluginError
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.projections import in_words
@@ -89,7 +90,7 @@ class Exploration(BaseModel):
     )
 
 
-def tour_prompt(pr: PullRequest, app: App, policy: Policy, structure: str) -> str:
+def tour_prompt(pr: PullRequest, app: App, policy: Policy, structure: str, found: str) -> str:
     text = f"""\
 Explain the pull request "{pr.title}" by {pr.author} to the person who has to review it. The
 repository is checked out in the current directory, and the change is
@@ -108,6 +109,12 @@ The author describes it as follows:
 <description>
 {pr.body or "(no description)"}
 </description>
+"""
+    if found:
+        text += f"""
+The review reported these problems already, and people see them on the same page. Don't repeat them:
+
+{found}
 """
     if structure:
         text += f"\nWhat it changes in the app's structure, as read by a program:\n\n{structure}\n"
@@ -220,6 +227,7 @@ class Explainer:
         self._plugins = plugins
         self._environments = Environments(sessions, plugins)
         self._reports = Reports(sessions)
+        self._findings = Findings(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
     async def announce(self, ref: PullRequestRef) -> bool:
@@ -301,7 +309,9 @@ class Explainer:
     ) -> tuple[str, dict[str, Any], float | None]:
         structure = (await self._reports.sections(pr.ref)).get(STRUCTURE)
         words = in_words(structure.data["projections"]) if structure else ""
-        prompt = tour_prompt(pr, app, policy, words)
+        reported = await self._findings.of(pr.ref)
+        found = "\n".join(f"- {f.title}" for f in reported if f.status == OPEN)
+        prompt = tour_prompt(pr, app, policy, words, found)
         output, cost = await self._run(
             app, AgentTaskKind.WALKTHROUGH, prompt, Tour.model_json_schema(), policy
         )

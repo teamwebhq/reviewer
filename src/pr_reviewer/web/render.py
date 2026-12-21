@@ -24,13 +24,17 @@ _env = Environment(
 
 def _prose(text: str) -> Markup:
     """Text by an agent: escaped, with `code`, **bold** and paragraphs, which it likes to use."""
+    return Markup("".join(f"<p>{part}</p>" for part in re.split(r"\n{2,}", _inline(text))))
+
+
+def _inline(text: str) -> Markup:
     html = str(escape(text.strip()))
     html = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", html)
-    html = re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", html)
-    return Markup("".join(f"<p>{part}</p>" for part in re.split(r"\n{2,}", html)))
+    return Markup(re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", html))
 
 
 _env.filters["prose"] = _prose
+_env.filters["inline"] = _inline
 
 
 def render(template: str, *, status: int = 200, **context: Any) -> HTMLResponse:
