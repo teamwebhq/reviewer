@@ -1,0 +1,212 @@
+"""Normalized domain types shared by the core and every plugin.
+
+No forge-, sandbox- or agent-specific type crosses the plugin boundary; plugins translate
+their platform's objects into these. All types are pydantic models so they serialize
+cleanly over the JSON-RPC bridge used by out-of-process plugins.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+# --- Forge -------------------------------------------------------------------------------
+
+
+class RepoRef(_Model):
+    forge: str
+    owner: str
+    name: str
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.owner}/{self.name}"
+
+
+class PullRequestRef(_Model):
+    repo: RepoRef
+    number: int
+
+
+class PullRequest(_Model):
+    ref: PullRequestRef
+    title: str
+    body: str = ""
+    author: str
+    head_sha: str
+    head_branch: str
+    base_sha: str
+    base_branch: str
+    is_draft: bool = False
+    is_fork: bool = False
+
+
+class ThreadRef(_Model):
+    pr: PullRequestRef
+    id: str
+
+
+class CommentRef(_Model):
+    pr: PullRequestRef
+    id: str
+    thread: ThreadRef | None = None
+
+
+class CommitRef(_Model):
+    repo: RepoRef
+    sha: str
+
+
+class Mergeability(StrEnum):
+    MERGEABLE = "mergeable"
+    CONFLICTING = "conflicting"
+    UNKNOWN = "unknown"
+
+
+class Permission(StrEnum):
+    NONE = "none"
+    READ = "read"
+    WRITE = "write"
+    ADMIN = "admin"
+
+
+class CheckState(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCESS = "success"
+    NEUTRAL = "neutral"
+    FAILURE = "failure"
+
+
+class CheckStatus(_Model):
+    state: CheckState
+    title: str
+    summary: str = ""
+    details_url: str | None = None
+
+
+class CloneCredentials(_Model):
+    url: str
+    username: str | None = None
+    token: str | None = None
+    expires_at: str | None = None
+    write: bool = False
+
+
+class Patch(_Model):
+    """A commit produced in a sandbox, as `git format-patch` output."""
+
+    message: str
+    mbox: str
+    finding_id: str | None = None
+
+
+class Finding(_Model):
+    id: str
+    file: str
+    line: int
+    end_line: int | None = None
+    severity: int = Field(ge=0, le=100)
+    confidence: int = Field(ge=0, le=100)
+    category: str
+    title: str
+    body: str
+    proposed_fix: str | None = None
+
+
+# --- Sandbox -----------------------------------------------------------------------------
+
+
+class Resources(_Model):
+    cpu: float = 2
+    memory_gb: float = 4
+
+
+class SnapshotRef(_Model):
+    provider: str
+    id: str
+    name: str
+
+
+class Sandbox(_Model):
+    provider: str
+    id: str
+    labels: dict[str, str] = {}
+    public_url: str | None = None
+
+
+class ExecEvent(_Model):
+    kind: Literal["stdout", "stderr", "exit"]
+    data: str = ""
+    exit_code: int | None = None
+
+
+class ExecResult(_Model):
+    exit_code: int
+    stdout: str
+    stderr: str
+
+
+# --- Agent -------------------------------------------------------------------------------
+
+
+class AgentTaskKind(StrEnum):
+    REVIEW = "review"
+    FIX = "fix"
+    RESOLVE_CONFLICTS = "resolve_conflicts"
+    WALKTHROUGH = "walkthrough"
+
+
+class AgentTask(_Model):
+    """An agent-neutral unit of work. The core writes the prompt and the output schema;
+    the agent plugin turns this into its own CLI invocation."""
+
+    kind: AgentTaskKind
+    workdir: str
+    prompt: str
+    output_schema: dict[str, Any]
+    model: str | None = None
+    allow_edits: bool = False
+    timeout_s: int = 3600
+
+
+class AgentUsage(_Model):
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None
+
+
+class AgentResult(_Model):
+    ok: bool
+    output: dict[str, Any] | None = None
+    error: str | None = None
+    transcript: str = ""
+    usage: AgentUsage = AgentUsage()
+
+
+# --- Setup -------------------------------------------------------------------------------
+
+
+class SetupField(_Model):
+    name: str
+    label: str
+    secret: bool = True
+    help: str = ""
+    help_url: str | None = None
+
+
+class SetupStep(_Model):
+    """Something a plugin needs from the person installing the reviewer, collected by the
+    setup wizard and stored encrypted."""
+
+    id: str
+    title: str
+    fields: list[SetupField] = []
+    redirect_flow: bool = False  # e.g. GitHub App Manifest flow

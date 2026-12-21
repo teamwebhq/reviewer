@@ -1,0 +1,61 @@
+[project]
+name = "pr-reviewer"
+version = "0.1.0"
+description = "Self-hosted PR reviewer driven by a coding agent, with pluggable forge, sandbox and agent."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "aiosqlite>=0.20",
+    "alembic>=1.14",
+]
+
+[project.scripts]
+pr-reviewer = "pr_reviewer.__main__:main"
+
+# Plugin registry. Third-party plugins register under the same groups.
+[project.entry-points."pr_reviewer.sandboxes"]
+fake = "pr_reviewer.plugins.fakes:FakeSandboxProvider"
+railway = "pr_reviewer.plugins.external:railway_sandbox"
+
+[project.entry-points."pr_reviewer.forges"]
+fake = "pr_reviewer.plugins.fakes:FakeForge"
+
+[project.entry-points."pr_reviewer.agents"]
+fake = "pr_reviewer.plugins.fakes:FakeAgent"
+
+[project.entry-points."pr_reviewer.stores"]
+memory = "pr_reviewer.plugins.fakes:MemoryArtifactStore"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "httpx>=0.28",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pr_reviewer"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
