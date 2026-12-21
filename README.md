@@ -151,7 +151,7 @@ projections:
     - { name: Feature flags, command: docker compose run --rm -T web ./flags --json }
 ```
 
-`sql-schema` also takes `postgres`, with a command such as `psql -At -F $'\\t' …`. It gets SQL on stdin and must print rows with tabs between the columns. A custom command prints `{"entities": [{"key": "new-checkout", "attrs": {"default": "off"}}]}`. All of them run on the code before and after, and the report shows the differences.
+`sql-schema` also takes `postgres`, with a command such as `psql -At -F "$(printf '\t')" …`. It gets SQL on stdin and must print rows with tabs between the columns. A custom command prints `{"entities": [{"key": "new-checkout", "attrs": {"default": "off"}}]}`. All of them run on the code before and after, and the report shows the differences.
 
 ### Commands
 
