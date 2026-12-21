@@ -9,7 +9,7 @@ A self-hosted pull request reviewer driven by a coding agent. Everything platfor
 
 v1 targets GitHub, Railway Sandboxes and Claude Code. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
-**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end, with settings per repository in a web UI. It deploys to Railway. Replies work too: it answers, dismisses or fixes. It can fix what it is sure about without being asked, and resolve merge conflicts. Running the app under review, previews and screenshots come next.
+**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end, with settings per repository in a web UI. It deploys to Railway. Replies work too: it answers, dismisses or fixes. It can fix what it is sure about without being asked, and resolve merge conflicts. It can run the app under review, to test fixes and to show what changes on its pages. Secrets for that app and previews to click around in come next.
 
 ## Layout
 
@@ -20,6 +20,8 @@ src/pr_reviewer/
   db/                    SQLite (WAL) + Alembic migrations
   jobs.py                durable job queue on SQLite
   review.py              the review flow; replies.py, fixes.py and conflicts.py act on it
+  repo_config.py         `.reviewer.yml`; environment.py sets the app up and starts it
+  app_check.py           screenshots before and after
   app.py                 FastAPI control plane (webhooks, health)
   review_settings.py     which repositories to review and how, and skills
   web/                   settings pages and setup wizard; plugin_settings.py encrypts secrets
@@ -81,6 +83,46 @@ Both of these are off until you switch them on, under Defaults or per repository
 - **Resolve merge conflicts:** when a push makes a pull request conflict, it merges the base branch into the pull request's branch and resolves the conflicts. If it isn't sure, it comments with what has to be decided, and doesn't try again until the branch changes.
 
 It never force-pushes, and its own commits don't get a new review.
+
+### Running your app
+
+Add a `.reviewer.yml` to the repository, and the reviewer starts the app for each pull request:
+
+```yaml
+environment:
+  compose: docker-compose.yml     # optional: adds its logs when the app doesn't start
+  setup:                          # slow, and the same for every pull request
+    - docker compose build
+    - docker compose up -d --wait db
+    - docker compose run --rm web ./seed
+  cache:                          # when to run setup again
+    key_files: [docker-compose.yml, Dockerfile, "**/*.lock"]
+    max_age: 7d
+  before_snapshot: docker compose stop
+  start:                          # for each pull request, on its own code
+    - docker compose build
+    - docker compose up -d
+  ready: { url: "http://localhost:8000/healthz", timeout: 120 }
+  test: docker compose run --rm --build web pytest -q
+  resources: { cpu: 4, memory_gb: 8 }
+
+preview:
+  port: 8000
+  screenshots:
+    login: { url: /login, fill: { "[name=user]": "demo", "[name=password]": "demo" }, submit: "button" }
+    routes: ["/", "/settings"]
+```
+
+Everything is optional. Commands run in the root of the checkout, in a sandbox with Docker.
+
+- **`setup`** runs once, on the base branch, and its result is kept as a snapshot. The first pull request waits for that. When a key file changes or the snapshot gets old, a new one is made in the background. Stop databases in `before_snapshot`, so that their files are complete.
+- **`start`** runs on the pull request's code. If the app doesn't start, the pull request gets a comment that says why, and whether it starts without the change. The agent can use the running app during a review.
+- **`test`** runs before a fix or a merge is pushed. If the tests fail and didn't before, nothing is pushed. It must test the code in the checkout, so if your image contains the code, build it (`--build`).
+- **`screenshots`** are taken with the pull request and without it. Pages that look different are shown side by side in a comment.
+
+GitHub has to fetch the pictures, so they need `PUBLIC_URL`, and anyone who has a picture's address can open it. The addresses are random. They are kept in the `artifacts` folder next to the database, and aren't deleted yet.
+
+A repository's page in the web UI shows whether setup worked, and lets you have it run again.
 
 ### Commands
 

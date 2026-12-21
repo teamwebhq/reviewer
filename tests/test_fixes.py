@@ -13,6 +13,7 @@ from pr_reviewer.domain import (
     ThreadComment,
     ThreadRef,
 )
+from pr_reviewer.environment import Environments
 from pr_reviewer.events import BranchPushed, CommandIssued, PullRequestChanged
 from pr_reviewer.findings import Findings
 from pr_reviewer.fixes import MAX_AUTOMATIC_PER_PR, Fixer
@@ -75,11 +76,14 @@ class App:
     """The job handlers, with a queue that runs until it is empty."""
 
     def __init__(self, sessions, plugins: Plugins) -> None:
+        self.sessions = sessions
         self.queue = JobQueue(sessions)
         self.settings = ReviewSettingsStore(sessions)
         self.findings = Findings(sessions)
         parts = [part(sessions, plugins) for part in (Reviewer, Replier, Fixer, Resolver)]
-        register_handlers(self.queue, plugins, *parts, self.settings)  # type: ignore[arg-type]
+        register_handlers(
+            self.queue, plugins, *parts, self.settings, Environments(sessions, plugins)
+        )  # type: ignore[arg-type]
 
     async def configure(self, **settings) -> None:
         own = ReviewSettings(enabled=True, **settings)

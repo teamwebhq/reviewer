@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import TypeAdapter
 from sqlalchemy.exc import IntegrityError
 
 from pr_reviewer import __version__
+from pr_reviewer.app_check import artifact_key
 from pr_reviewer.config import Settings
 from pr_reviewer.conflicts import Resolver
 from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
 from pr_reviewer.db.models import WebhookDelivery
 from pr_reviewer.domain import Permission, PullRequestRef
+from pr_reviewer.environment import JOB, Environments
 from pr_reviewer.events import (
     BranchPushed,
     CommandIssued,
@@ -27,7 +30,7 @@ from pr_reviewer.events import (
 from pr_reviewer.fixes import Fixer
 from pr_reviewer.jobs import JobQueue
 from pr_reviewer.plugin_settings import PluginSettings
-from pr_reviewer.plugins.interfaces import WebhookRejected
+from pr_reviewer.plugins.interfaces import PluginError, WebhookRejected
 from pr_reviewer.plugins.loader import KINDS, Plugins, load_all
 from pr_reviewer.replies import Replier
 from pr_reviewer.review import Reviewer
@@ -63,6 +66,7 @@ def register_handlers(
     fixer: Fixer,
     resolver: Resolver,
     settings: ReviewSettingsStore,
+    environments: Environments,
 ) -> None:
     async def enqueue_review(event: PullRequestChanged | CommandIssued, *, force: bool) -> None:
         key = _concurrency_key(event)
@@ -152,6 +156,13 @@ def register_handlers(
                 ref, asked=payload.get("asked", False), hint=payload.get("hint", "")
             )
 
+    @queue.handler(JOB)
+    async def handle_environment(payload: dict[str, Any]) -> None:
+        ref = PullRequestRef.model_validate(payload["pr"])
+        if await settings.enabled(ref.repo):
+            pr = await plugins.forge.get_pull_request(ref)
+            await environments.refresh(pr)
+
 
 async def load_configured(settings: Settings, store: PluginSettings) -> Plugins:
     """The selected plugins, with the options from the setup wizard and the environment."""
@@ -160,6 +171,7 @@ async def load_configured(settings: Settings, store: PluginSettings) -> Plugins:
         kind: {**await store.get(kind, name), **settings.plugin_options(kind)}
         for kind, name in selected.items()
     }
+    options["store"].setdefault("root", str(settings.database_path.parent / "artifacts"))
     return await load_all(selected, options)
 
 
@@ -183,11 +195,12 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         register_handlers(
             queue,
             loaded,
-            Reviewer(sessions, loaded),
+            Reviewer(sessions, loaded, settings.public_url),
             Replier(sessions, loaded),
             Fixer(sessions, loaded),
             Resolver(sessions, loaded),
             review_settings,
+            Environments(sessions, loaded),
         )
         app.state.settings = settings
         app.state.sessions = sessions
@@ -216,6 +229,23 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
             "version": __version__,
             "plugins": {kind: getattr(p, kind).name for kind in KINDS},
         }
+
+    @app.get("/screenshots/{picture}.png", include_in_schema=False)
+    async def screenshot(picture: str, request: Request) -> Response:
+        """Open to anyone with the address, because the forge has to fetch it. It can't be
+        guessed."""
+        if not re.fullmatch(r"[0-9a-f]{32}", picture):
+            raise HTTPException(404)
+        try:
+            png = await request.app.state.plugins.store.get(artifact_key(picture))
+        except PluginError:
+            raise HTTPException(404) from None
+        headers = {
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "X-Robots-Tag": "noindex",
+        }
+        return Response(png, media_type="image/png", headers=headers)
 
     @app.post("/webhooks/{forge_name}", status_code=202)
     async def webhook(forge_name: str, request: Request) -> dict[str, Any]:

@@ -5,8 +5,7 @@ from __future__ import annotations
 import base64
 import logging
 import shlex
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from pr_reviewer.domain import (
@@ -17,6 +16,7 @@ from pr_reviewer.domain import (
     PullRequest,
     Resources,
     Sandbox,
+    SnapshotRef,
 )
 from pr_reviewer.plugins.interfaces import PluginError, SandboxProvider
 from pr_reviewer.plugins.loader import Plugins
@@ -87,52 +87,92 @@ class Workspace:
     async def execute(self, command: str) -> ExecResult:
         return await execute(self.plugins.sandbox, self.sandbox, command)
 
+    async def attempt(self, command: str, *, timeout_s: int = 600) -> tuple[int, str]:
+        """Run one of the repository's own commands in the checkout. Returns its exit code and
+        output."""
+        output, code = "", -1
+        async for event in self.plugins.sandbox.exec(
+            self.sandbox, command, cwd=WORKDIR, timeout_s=timeout_s
+        ):
+            if event.kind == "exit":
+                code = event.exit_code if event.exit_code is not None else -1
+            else:
+                output += event.data
+        return code, output
+
     async def read_file(self, path: str) -> bytes:
         return await self.plugins.sandbox.read_file(self.sandbox, path)
 
     async def write_file(self, path: str, data: bytes) -> None:
         await self.plugins.sandbox.write_file(self.sandbox, path, data)
 
+    async def check_out(self, commit: str) -> None:
+        """Go to another commit, and leave the pull request's branch where it is."""
+        await self.execute(f"cd {WORKDIR} && git checkout -qf --detach {commit}")
 
-@asynccontextmanager
-async def open_workspace(plugins: Plugins, pr: PullRequest) -> AsyncIterator[Workspace]:
-    provider = plugins.sandbox
-    sandbox = await provider.create(
+    async def check_out_head(self, head: str) -> None:
+        await self.execute(f"cd {WORKDIR} && git checkout -qf -B pr {head}")
+
+    async def reset(self, commit: str) -> None:
+        """Go to a commit and drop everything that isn't in it. Ignored files stay."""
+        await self.execute(f"cd {WORKDIR} && git reset -q --hard {commit} && git clean -fdq")
+
+    async def ignore_untracked(self) -> None:
+        """Keep what is untracked now, such as files that setting up the app made, out of commits
+        and safe from `reset`. Files the repository tracks go back to what they were."""
+        await self.execute(
+            f"cd {WORKDIR} && git ls-files --others --exclude-standard | "
+            "sed -e 's/[][*?\\\\]/\\\\&/g' -e 's|^|/|' >>.git/info/exclude && git checkout -qf ."
+        )
+
+
+async def boot(
+    plugins: Plugins, pr: PullRequest, resources: Resources, snapshot: SnapshotRef | None
+) -> Sandbox:
+    return await plugins.sandbox.create(
         labels={"app": "pr-reviewer", "pr": f"{pr.ref.repo.full_name}#{pr.ref.number}"},
-        resources=Resources(),
+        resources=resources,
+        from_snapshot=snapshot,
     )
+
+
+async def destroy(plugins: Plugins, sandbox: Sandbox) -> None:
     try:
-        base_tip, merge_base = await _check_out(plugins, sandbox, pr)
-        for command in plugins.agent.install_commands():
-            await execute(provider, sandbox, command)
-        yield Workspace(plugins, sandbox, base_tip, merge_base)
-    finally:
-        try:
-            await provider.destroy(sandbox)
-        except PluginError:
-            # Its idle timeout is the backstop. Don't lose the work over this.
-            log.exception("could not destroy sandbox %s", sandbox.id)
+        await plugins.sandbox.destroy(sandbox)
+    except PluginError:
+        # Its idle timeout is the backstop. Don't lose the work over this.
+        log.exception("could not destroy sandbox %s", sandbox.id)
+
+
+async def install_agent(plugins: Plugins, sandbox: Sandbox) -> None:
+    for command in plugins.agent.install_commands():
+        await execute(plugins.sandbox, sandbox, command)
 
 
 def _quoted(words: str) -> str:
     return " ".join(shlex.quote(word) for word in words.split())
 
 
-async def _check_out(plugins: Plugins, sandbox: Sandbox, pr: PullRequest) -> tuple[str, str]:
+async def check_out(plugins: Plugins, sandbox: Sandbox, pr: PullRequest) -> tuple[str, str]:
+    """Check the pull request out. Returns the tip of its base branch and their merge base."""
     credentials = await plugins.forge.clone_credentials(pr.ref.repo)
     head, base = shlex.quote(pr.head_sha), shlex.quote(pr.base_sha)
+    url = shlex.quote(credentials.url)
     # A forge may still report the base commit from when the pull request was last pushed to. Once
     # the base branch is merged into it, comparing with that would show other people's changes.
     branch = shlex.quote(f"refs/remotes/origin/{pr.base_branch}^{{commit}}")
     tip = f"git rev-parse -q --verify {branch} || echo {base}" if pr.is_open else f"echo {base}"
-    # The head is fetched by commit, because a fork's branch isn't in this repository.
+    # The head is fetched by commit, because a fork's branch isn't in this repository. A sandbox
+    # that started from a snapshot has a clone already.
     result = await execute(
         plugins.sandbox,
         sandbox,
-        f"git clone -q --no-checkout {shlex.quote(credentials.url)} {WORKDIR} && "
-        f"cd {WORKDIR} && printf '%s\\n' {_quoted(LEFTOVERS)} >>.git/info/exclude && "
+        f"if [ -d {WORKDIR}/.git ]; then cd {WORKDIR} && git remote set-url origin {url} && "
+        "git fetch -q --prune origin; "
+        f"else git clone -q --no-checkout {url} {WORKDIR} && cd {WORKDIR} && "
+        f"printf '%s\\n' {_quoted(LEFTOVERS)} >>.git/info/exclude; fi && "
         f"git fetch -q origin {head} {base} && "
-        f"git checkout -q -B pr {head} && tip=$({tip}) && echo $tip && git merge-base $tip {head}",
+        f"git checkout -qf -B pr {head} && tip=$({tip}) && echo $tip && git merge-base $tip {head}",
         env=git_auth(credentials),
         timeout_s=CLONE_TIMEOUT_S,
     )

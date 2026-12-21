@@ -116,7 +116,10 @@ export class RailwayBackend implements Backend {
         // A durable exec (the default) survives a dropped connection, which matters for long
         // agent runs. The cost: over ~8 MiB of unread output, the middle can be lost, so
         // commands with large output should write to a file.
-        const result = await handle.exec(params.command, {
+        // Railway sets PORT in a sandbox. That is meant for apps it hosts itself, and would move the
+        // app under review to a port that its repository doesn't expect.
+        const command = "PORT" in params.env ? params.command : `unset PORT\n${params.command}`;
+        const result = await handle.exec(command, {
           cwd: params.cwd ? resolvePath(params.cwd) : WORKDIR,
           env: params.env,
           timeoutSec: params.timeout_s,

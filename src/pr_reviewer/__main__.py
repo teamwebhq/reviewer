@@ -32,7 +32,7 @@ async def review_once(owner: str, name: str, number: int) -> None:
     try:
         repo = RepoRef(forge=plugins.forge.name, owner=owner, name=name)
         ref = PullRequestRef(repo=repo, number=number)
-        review = await Reviewer(sessions, plugins).review(ref, force=True)
+        review = await Reviewer(sessions, plugins, settings.public_url).review(ref, force=True)
         assert review is not None
         cost = f"${review.cost_usd:.2f}" if review.cost_usd is not None else "unknown"
         print(f"{review.summary}\n\n{len(review.findings)} findings, cost {cost}")

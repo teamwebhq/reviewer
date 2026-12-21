@@ -146,6 +146,26 @@ class PullRequestRow(Base):
     covered_head: Mapped[str | None] = mapped_column(String(64))
     automatic_fixes: Mapped[int] = mapped_column(Integer, default=0)
     conflict_tried_head: Mapped[str | None] = mapped_column(String(64))
+    app_comment: Mapped[bool] = mapped_column(default=False)  # it has one, to keep up to date
+
+
+class EnvironmentRow(Base):
+    """A repository's app, set up and ready to start, kept as a snapshot of a sandbox."""
+
+    __tablename__ = "environments"
+
+    forge: Mapped[str] = mapped_column(String(32), primary_key=True)
+    repo: Mapped[str] = mapped_column(String(255), primary_key=True)
+    snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    snapshot_key: Mapped[str | None] = mapped_column(String(64))
+    commit: Mapped[str | None] = mapped_column(String(64))
+    resources: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    built_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    build_seconds: Mapped[int | None]
+    # The last build, if it failed. An older snapshot stays in use meanwhile.
+    failed_key: Mapped[str | None] = mapped_column(String(64))
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class FindingRow(Base):

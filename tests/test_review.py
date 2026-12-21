@@ -9,6 +9,7 @@ from pr_reviewer.domain import (
     Permission,
     Skill,
 )
+from pr_reviewer.environment import Environments
 from pr_reviewer.events import CommandIssued, PullRequestChanged
 from pr_reviewer.findings import Findings
 from pr_reviewer.fixes import Fixer
@@ -129,6 +130,7 @@ async def test_events_lead_to_reviews(
         Fixer(sessions, plugins),
         Resolver(sessions, plugins),
         settings,
+        Environments(sessions, plugins),
     )
 
     async def deliver(event) -> int:

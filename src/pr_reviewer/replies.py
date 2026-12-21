@@ -14,13 +14,13 @@ from pr_reviewer.domain import (
     Permission,
     ThreadComment,
 )
+from pr_reviewer.environment import Environments
 from pr_reviewer.events import CommentReplied
 from pr_reviewer.findings import Findings
 from pr_reviewer.fixes import ATTEMPTS, cannot_push, conversation, make_fix, run_task
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.review_settings import ReviewSettingsStore
-from pr_reviewer.workspace import open_workspace
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +105,7 @@ Do what this reply by {event.author} asks. The rest of the thread is background:
 class Replier:
     def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
         self._plugins = plugins
+        self._environments = Environments(sessions, plugins)
         self._findings = Findings(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
@@ -172,11 +173,11 @@ class Replier:
         self, event: CommentReplied, finding: FindingRow, thread: list[ThreadComment]
     ) -> None:
         pr = await self._plugins.forge.get_pull_request(event.comment.pr)
-        async with open_workspace(self._plugins, pr) as space:
+        async with self._environments.open(pr) as app:
             prompt = answer_prompt(event, finding, thread)
             policy = await self._settings.policy(pr.ref.repo)
             output = await run_task(
-                space, pr, policy, AgentTaskKind.ANSWER, prompt, Answer.model_json_schema()
+                app, pr, policy, AgentTaskKind.ANSWER, prompt, Answer.model_json_schema()
             )
         await self._plugins.forge.reply(event.comment, Answer.model_validate(output).answer)
 
@@ -192,9 +193,10 @@ class Replier:
                 )
                 return
             policy = await self._settings.policy(pr.ref.repo)
-            async with open_workspace(self._plugins, pr) as space:
+            async with self._environments.open(pr) as app:
+                await app.start()
                 prompt = fix_prompt(event, finding, thread)
-                fix, patch = await make_fix(space, pr, policy, finding, prompt)
+                fix, patch = await make_fix(app, pr, policy, finding, prompt)
             if patch is None:
                 await forge.reply(event.comment, fix.explanation)
                 return

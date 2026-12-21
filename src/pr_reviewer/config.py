@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     forge: str = "fake"
     sandbox: str = "fake"
     agent: str = "fake"
-    store: str = "memory"
+    store: str = "disk"
 
     secret_key: str = "dev-only-secret-key"
     encryption_key: str = DEV_ENCRYPTION_KEY

@@ -9,6 +9,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pr_reviewer.app_check import AppCheck
 from pr_reviewer.db.models import FindingRow, ReviewRow, utcnow
 from pr_reviewer.domain import (
     AgentResult,
@@ -21,6 +22,7 @@ from pr_reviewer.domain import (
     PullRequestRef,
     ThreadRef,
 )
+from pr_reviewer.environment import Environments
 from pr_reviewer.findings import DISMISSED, OPEN, Findings
 from pr_reviewer.plugins.interfaces import PluginError
 from pr_reviewer.plugins.loader import Plugins
@@ -32,7 +34,7 @@ from pr_reviewer.review_settings import (
     Policy,
     ReviewSettingsStore,
 )
-from pr_reviewer.workspace import WORKDIR, open_workspace
+from pr_reviewer.workspace import WORKDIR
 
 log = logging.getLogger(__name__)
 HOW_TO_REPLY = "<sub>Reply to a comment to ask about it, dismiss it, or have me fix it.</sub>"
@@ -90,6 +92,7 @@ def prompt(
     earlier: list[FindingRow],
     lessons: list[FindingRow],
     policy: Policy,
+    about_app: str = "",
 ) -> str:
     kinds = "\n".join(f"- {k.value}: {KINDS[k].looks_for}" for k in policy.kinds)
     if CUSTOM in policy.categories:
@@ -107,7 +110,7 @@ Report problems that this pull request introduces, of these categories only:
 
 Read the surrounding code, and callers of what changed, before you decide. Where a quick command
 can settle a doubt, run it.
-
+{about_app}
 How picky to be: {limits.label.lower()}. {limits.description} Findings with a severity below
 {limits.min_severity} or a confidence below {limits.min_confidence} will not be shown to anyone.
 Rate each finding honestly rather than to pass that bar.
@@ -172,7 +175,14 @@ kind of thing where the same reason applies:
 
 
 class Reviewer:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        plugins: Plugins,
+        public_url: str | None = None,
+    ) -> None:
+        self._environments = Environments(sessions, plugins)
+        self._app_check = AppCheck(sessions, plugins, public_url)
         self._sessions = sessions
         self._plugins = plugins
         self._findings = Findings(sessions)
@@ -267,12 +277,15 @@ class Reviewer:
     ) -> AgentResult:
         learned = await self._findings.lessons(pr.ref.repo, besides=pr.ref.number)
         lessons = [finding for finding, _ in learned]
-        async with open_workspace(self._plugins, pr) as space:
+        async with self._environments.open(pr) as app:
+            look = await self._app_check.look_and_report(app, pr)
+            about_app = app.for_agent() + look.for_agent()
+            space = app.space
             return await space.run_agent(
                 AgentTask(
                     kind=AgentTaskKind.REVIEW,
                     workdir=WORKDIR,
-                    prompt=prompt(pr, space.merge_base, earlier, lessons, policy),
+                    prompt=prompt(pr, space.merge_base, earlier, lessons, policy, about_app),
                     output_schema=output_schema(policy),
                     skills=policy.skills,
                 )

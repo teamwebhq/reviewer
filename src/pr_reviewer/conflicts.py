@@ -9,12 +9,13 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pr_reviewer.domain import AgentTaskKind, Merge, Mergeability, PullRequest, PullRequestRef
+from pr_reviewer.environment import Environments
 from pr_reviewer.findings import Findings
 from pr_reviewer.fixes import ATTEMPTS, AgentFailed, cannot_push, run_task
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.review_settings import Policy, ReviewSettingsStore
-from pr_reviewer.workspace import IDENTITY, WORKDIR, open_workspace
+from pr_reviewer.workspace import IDENTITY, WORKDIR
 
 log = logging.getLogger(__name__)
 COMMENT = "conflicts"  # there is one comment about this, which is kept up to date
@@ -58,6 +59,7 @@ the author, don't guess: say that it isn't resolved, and what has to be decided.
 class Resolver:
     def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
         self._plugins = plugins
+        self._environments = Environments(sessions, plugins)
         self._findings = Findings(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
@@ -105,7 +107,9 @@ class Resolver:
         )
 
     async def _merge(self, pr: PullRequest, policy: Policy, hint: str) -> None:
-        async with open_workspace(self._plugins, pr) as space:
+        async with self._environments.open(pr) as app:
+            await app.start()
+            space = app.space
             base = space.base_tip
             merge = await space.execute(
                 f"cd {WORKDIR} && git config merge.conflictStyle zdiff3 && "
@@ -118,7 +122,7 @@ class Resolver:
                 log.info("%s#%s merges cleanly after all", pr.ref.repo.full_name, pr.ref.number)
                 return
             output = await run_task(
-                space,
+                app,
                 pr,
                 policy,
                 AgentTaskKind.RESOLVE_CONFLICTS,
@@ -141,6 +145,17 @@ class Resolver:
                 f"git diff --cached --binary --full-index --no-ext-diff {base} >../merge.diff"
             )
             diff = (await space.read_file("merge.diff")).decode(errors="surrogateescape")
+            if app.env and app.env.test:
+                output_of_tests = await app.tests_broken_since(pr.head_sha)
+                if output_of_tests is not None:
+                    fence = "`" * 4
+                    await self._say(
+                        pr,
+                        "I merged it, but then the tests fail, so I didn't push it.\n\n"
+                        f"<details><summary>Output of the tests</summary>\n\n{fence}\n"
+                        f"{output_of_tests}\n{fence}\n</details>",
+                    )
+                    return
 
         listed = ", ".join(f"`{f}`" for f in files)
         message = f"Merge branch '{pr.base_branch}' into {pr.head_branch}\n\nConflicts:\n"

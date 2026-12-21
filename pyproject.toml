@@ -36,6 +36,7 @@ fake = "pr_reviewer.plugins.fakes:FakeAgent"
 
 [project.entry-points."pr_reviewer.stores"]
 memory = "pr_reviewer.plugins.fakes:MemoryArtifactStore"
+disk = "pr_reviewer.plugins.stores:DiskArtifactStore"
 
 [dependency-groups]
 dev = [

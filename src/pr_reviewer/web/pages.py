@@ -17,6 +17,7 @@ from starlette.datastructures import UploadFile
 
 from pr_reviewer.db.models import ReviewRow, utcnow
 from pr_reviewer.domain import RepoInfo, RepoRef
+from pr_reviewer.environment import Environments
 from pr_reviewer.findings import Findings
 from pr_reviewer.plugins.interfaces import Forge, PluginError
 from pr_reviewer.plugins.loader import Plugins
@@ -75,6 +76,7 @@ class SettingsPages:
         self._plugins = plugins
         self._store = store
         self._findings = Findings(sessions)
+        self._environments = Environments(sessions, plugins)
         self._auth = auth
         self._repos: tuple[Forge, float, list[RepoInfo]] | None = None
 
@@ -183,6 +185,8 @@ class SettingsPages:
             action=self._repo_url(repo),
             is_repo=True,
             learned=await self._findings.lessons(repo),
+            app=await self._environments.row(repo),
+            ago=ago,
             saved="saved" in request.query_params,
             error=error,
         )
@@ -220,6 +224,9 @@ class SettingsPages:
         if "forget" in form:
             await self._findings.forget(repo, form["forget"][0])
             return RedirectResponse(f"{self._repo_url(repo)}#learned", 303)
+        if "build_again" in form:
+            await self._environments.build_again(repo)
+            return RedirectResponse(f"{self._repo_url(repo)}#app", 303)
         own: ReviewSettings | None = None
         try:
             own = settings_from_form(form, enabled="enabled" in form)
@@ -244,6 +251,7 @@ class SettingsPages:
             action="/defaults",
             is_repo=False,
             learned=[],
+            app=None,
             saved="saved" in request.query_params,
             error=error,
         )

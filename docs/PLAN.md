@@ -189,6 +189,8 @@ The file is [`deploy/railway/railway.ts`](../deploy/railway/railway.ts), and the
 
 ## Repo config: `.reviewer.yml`
 
+**Built so far** (2026-12-21): `environment` except `key_command` and `variables`, and `preview.port` and `preview.screenshots` except `infer_from_diff` and `$VARIABLES`. The README describes how it works. The rest below is still a plan.
+
 Everything is optional. The minimum for tier 0 is no file at all.
 
 ```yaml

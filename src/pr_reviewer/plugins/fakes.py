@@ -107,6 +107,7 @@ class FakeSandboxProvider:
         else:
             source = self._base / "snapshots" / from_snapshot.id
             if not source.is_dir():
+                del self._sandboxes[sandbox.id]
                 raise PluginError(f"unknown snapshot {from_snapshot.id}")
             await asyncio.to_thread(shutil.copytree, source, root, symlinks=True)
         return sandbox

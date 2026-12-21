@@ -21,6 +21,7 @@
 <a href="#instructions">Instructions</a>
 {% if is_repo %}
 <a href="#skills">Skills</a>
+<a href="#app">Running the app</a>
 <a href="#learned">What it has learned</a>
 {% endif %}
 </nav>
@@ -115,6 +116,28 @@ phrase comments. The repository's own <code>CLAUDE.md</code> is read as well, if
 {% endif %}
 </section>
 
+<section id="app">
+<h2>Running the app</h2>
+<p class="muted">With a <code>.reviewer.yml</code> in the repository, the reviewer starts the app for
+every pull request, runs its tests before it pushes a fix, and shows what changes on its pages.</p>
+{% if app.error %}
+<div class="note bad" role="alert">Setting it up failed {{ ago(app.failed_at) if app.failed_at else "last time" }}.
+{% if app.snapshot %}The earlier snapshot is still in use.{% endif %}</div>
+<pre>{{ app.error }}</pre>
+{% endif %}
+{% if app.snapshot %}
+<ul class="rows"><li><div>Set up and ready to start<small>Made {{ ago(app.built_at) }} from
+<code>{{ app.commit[:8] }}</code>, in {{ app.build_seconds }} seconds</small></div></li></ul>
+{% elif not app.error %}
+<p class="muted">Nothing has been set up yet. That happens with the next pull request, if the file is there.</p>
+{% endif %}
+{% if app.snapshot or app.error %}
+{% if app.snapshot_key or app.failed_key %}
+<button class="plain" form="repo-action" name="build_again" value="1">Set it up again with the next pull request</button>
+{% else %}<p class="muted">It will be set up again with the next pull request.</p>{% endif %}
+{% endif %}
+</section>
+
 <section id="learned">
 <h2>What it has learned</h2>
 <p class="muted">When someone dismisses a comment and says why, later reviews of this repository take that
@@ -123,7 +146,7 @@ into account{% if learned | length >= 30 %}. These are the latest 30, which is a
 <ul class="rows">
 {% for finding, number in learned %}
 <li><div>{{ finding.dismissed_because }}<small>{{ finding.title }} · #{{ number }}</small></div>
-<button class="plain" form="forget" name="forget" value="{{ finding.id }}" aria-label="Forget: {{ finding.dismissed_because }}">Forget</button></li>
+<button class="plain" form="repo-action" name="forget" value="{{ finding.id }}" aria-label="Forget: {{ finding.dismissed_because }}">Forget</button></li>
 {% endfor %}
 </ul>
 {% else %}
@@ -136,7 +159,7 @@ into account{% if learned | length >= 30 %}. These are the latest 30, which is a
 </div>
 </div>
 </form>
-{% if is_repo %}<form method="post" action="{{ action }}" id="forget"></form>{% endif %}
+{% if is_repo %}<form method="post" action="{{ action }}" id="repo-action"></form>{% endif %}
 <script>
 // Shows one section at a time. Without scripts they are all there, below each other.
 const links = [...document.querySelectorAll(".sections a")];
@@ -147,7 +170,7 @@ function show() {
     a.toggleAttribute("aria-current", a === current);
     document.querySelector(a.hash).hidden = a !== current;
   }
-  form.querySelector(".save").hidden = current.hash === "#learned";
+  form.querySelector(".save").hidden = ["#learned", "#app"].includes(current.hash);
   form.setAttribute("action", {{ action | tojson }} + current.hash);  // come back to it after saving
 }
 addEventListener("hashchange", () => { show(); scrollTo(0, 0); });

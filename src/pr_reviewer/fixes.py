@@ -19,11 +19,12 @@ from pr_reviewer.domain import (
     ThreadComment,
     ThreadRef,
 )
+from pr_reviewer.environment import App, Environments
 from pr_reviewer.findings import OPEN, Findings
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.review_settings import Policy, ReviewSettingsStore
-from pr_reviewer.workspace import IDENTITY, WORKDIR, CommandFailed, Workspace, open_workspace
+from pr_reviewer.workspace import IDENTITY, WORKDIR, CommandFailed
 
 log = logging.getLogger(__name__)
 ATTEMPTS = 2  # the second is for when someone pushes while we work
@@ -64,11 +65,11 @@ Suggested fix: {finding.proposed_fix or "(none)"}
     return text + "</thread>\n"
 
 
-def context(pr: PullRequest, merge_base: str, policy: Policy) -> str:
+def context(pr: PullRequest, app: App, policy: Policy) -> str:
     text = f"""\
 You review pull requests. This is about "{pr.title}" by {pr.author}, which is checked out in the
-current directory. See its changes with `git diff {merge_base} HEAD`.
-"""
+current directory. See its changes with `git diff {app.space.merge_base} HEAD`.
+{app.for_agent()}"""
     if policy.instructions:
         text += f"""
 Instructions from the people who run this reviewer:
@@ -96,18 +97,18 @@ choice that belongs to the author, change nothing, and ask them in your explanat
 
 
 async def run_task(
-    space: Workspace,
+    app: App,
     pr: PullRequest,
     policy: Policy,
     kind: AgentTaskKind,
     prompt: str,
     schema: dict[str, Any],
 ) -> dict[str, Any]:
-    result = await space.run_agent(
+    result = await app.space.run_agent(
         AgentTask(
             kind=kind,
             workdir=WORKDIR,
-            prompt=context(pr, space.merge_base, policy) + prompt,
+            prompt=context(pr, app, policy) + prompt,
             output_schema=schema,
             skills=policy.skills,
             allow_edits=kind is not AgentTaskKind.ANSWER,
@@ -119,13 +120,15 @@ async def run_task(
 
 
 async def make_fix(
-    space: Workspace, pr: PullRequest, policy: Policy, finding: FindingRow, prompt: str
+    app: App, pr: PullRequest, policy: Policy, finding: FindingRow, prompt: str
 ) -> tuple[Fix, Patch | None]:
-    """Fix one finding on top of the workspace's current commit. Leaves the workspace clean."""
+    """Fix one finding on top of the workspace's current commit. Leaves the workspace clean. A fix
+    that breaks the tests comes back without a patch."""
+    space = app.space
     parent = (await space.execute(f"cd {WORKDIR} && git rev-parse HEAD")).stdout.strip()
     try:
         output = await run_task(
-            space, pr, policy, AgentTaskKind.FIX, prompt + FIX_RULES, Fix.model_json_schema()
+            app, pr, policy, AgentTaskKind.FIX, prompt + FIX_RULES, Fix.model_json_schema()
         )
         try:
             fix = Fix.model_validate(output)
@@ -144,16 +147,27 @@ async def make_fix(
             mbox = (await space.read_file("patch")).decode(errors="surrogateescape")
             if not mbox:
                 raise AgentFailed("the agent says it fixed the problem, but it changed nothing")
+            if app.env and app.env.test:
+                output_of_tests = await app.tests_broken_since(parent)
+                if output_of_tests is not None:
+                    await space.reset(parent)
+                    return tests_broke(fix, output_of_tests), None
             return fix, Patch(message=message, mbox=mbox, finding_id=finding.id)
     except AgentFailed, CommandFailed, PluginError:
-        await _reset(space, parent)
+        await space.reset(parent)
         raise
-    await _reset(space, parent)
+    await space.reset(parent)
     return fix, None
 
 
-async def _reset(space: Workspace, commit: str) -> None:
-    await space.execute(f"cd {WORKDIR} && git reset -q --hard {commit} && git clean -fdq")
+def tests_broke(fix: Fix, output: str) -> Fix:
+    fence = "`" * 4
+    return Fix(
+        fixed=False,
+        explanation="I tried to fix this, but the tests fail with my change, so I didn't push it. "
+        f"What I did: {fix.explanation}\n\n<details><summary>Output of the tests</summary>\n\n"
+        f"{fence}\n{output}\n{fence}\n</details>",
+    )
 
 
 def cannot_push(pr: PullRequest) -> str | None:
@@ -175,6 +189,7 @@ class Fixer:
 
     def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
         self._plugins = plugins
+        self._environments = Environments(sessions, plugins)
         self._findings = Findings(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
@@ -219,7 +234,8 @@ class Fixer:
             if problem := cannot_push(pr):
                 return f"I can't push fixes to this pull request, because {problem}."
             results: list[tuple[FindingRow, Fix, Patch | None]] = []
-            async with open_workspace(self._plugins, pr) as space:
+            async with self._environments.open(pr) as app:
+                await app.start()
                 for finding in chosen:
                     thread: list[ThreadComment] = []
                     if finding.thread_id:
@@ -230,7 +246,7 @@ class Fixer:
                         + (UNPROMPTED if ids is not None else "")
                     )
                     try:
-                        fix, patch = await make_fix(space, pr, policy, finding, prompt)
+                        fix, patch = await make_fix(app, pr, policy, finding, prompt)
                     except AgentFailed as exc:  # the others may still work out
                         log.warning("could not fix finding %s: %s", finding.id, exc)
                         continue

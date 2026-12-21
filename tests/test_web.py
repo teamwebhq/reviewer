@@ -9,8 +9,10 @@ from fastapi.testclient import TestClient
 
 from pr_reviewer.app import create_app
 from pr_reviewer.config import Settings
-from pr_reviewer.db.models import FindingRow, ReviewRow
+from pr_reviewer.db import make_engine, make_sessionmaker
+from pr_reviewer.db.models import FindingRow, ReviewRow, utcnow
 from pr_reviewer.domain import RepoInfo, RepoRef
+from pr_reviewer.environment import Environments
 from pr_reviewer.plugins.fakes import FakeAgent, FakeForge, FakeSandboxProvider, MemoryArtifactStore
 from pr_reviewer.plugins.interfaces import PluginError
 from pr_reviewer.plugins.loader import Plugins
@@ -53,6 +55,41 @@ def client(settings: Settings, plugins: Plugins):
     with TestClient(create_app(settings, plugins=plugins)) as c:
         c.get("/login?token=open-sesame")
         yield c
+
+
+async def test_state_of_the_app(client: TestClient, settings: Settings, plugins: Plugins) -> None:
+    assert "Nothing has been set up yet" in client.get(URL).text
+    engine = make_engine(settings.database_path)
+    environments = Environments(make_sessionmaker(engine), plugins)
+    repo = RepoRef(forge="fake", owner="acme", name="app")
+    await environments._update(repo, failed_key="k", failed_at=utcnow(), error="no <database>")
+    page = client.get(URL).text
+    assert "failed just now" in page and "no &lt;database&gt;" in page
+    snapshot = {"provider": "fake", "id": "1", "name": "n"}
+    await environments._update(
+        repo,
+        snapshot=snapshot,
+        snapshot_key="k",
+        commit="abcdef123456",
+        built_at=utcnow(),
+        build_seconds=90,
+        error=None,
+    )
+    page = client.get(URL).text
+    assert "abcdef12" in page and "90 seconds" in page
+    client.post(URL, data={"build_again": "1"})
+    assert "will be set up again" in client.get(URL).text
+    assert (await environments.row(repo)).snapshot == snapshot
+    await engine.dispose()
+
+
+async def test_screenshots_need_no_sign_in(client: TestClient, plugins: Plugins) -> None:
+    await plugins.store.put(f"screenshots/{'a' * 32}.png", b"png", "image/png")
+    client.cookies.clear()
+    shown = client.get(f"/screenshots/{'a' * 32}.png")
+    assert shown.content == b"png" and shown.headers["content-type"] == "image/png"
+    for other in ("b" * 32, "..%2Fapp"):
+        assert client.get(f"/screenshots/{other}.png").status_code == 404
 
 
 def switch(client: TestClient, name: str) -> str:
