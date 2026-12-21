@@ -67,6 +67,22 @@ Run the same half-day spike on **Fly Sprites 2 and Railway** before picking one.
 6. Egress: allow-list `api.anthropic.com` + `github.com` for the agent; block everything else from the compose containers (Fly: platform policy + in-VM nftables; Railway: in-VM nftables only).
 7. Measure cost per job.
 
+### Results on Railway (2026-12-21)
+
+Run on `examples/todo-compose` in `europe-west4`, with an 8 vCPU / ~7 GB sandbox, through the Railway CLI.
+
+| Test | Result |
+|---|---|
+| 1. Compose with healthchecks and `service_healthy` | Pass |
+| 2. `compose exec` | Pass. The reported `docker exec` bug did not reproduce |
+| 3. Seeded checkpoint, 5M rows / 4.9 GB in Postgres | Pass. Stop + checkpoint took 59 s. Three parallel boots took 4 s each, then 19–26 s for `compose up` plus a full table scan, with all data intact |
+| 4. Public URL and Playwright screenshot | Pass, also with container egress blocked |
+| 5. `claude -p` for 15+ minutes | **Not run yet** (needs a Claude credential) |
+| 6. Egress | Partial. An nftables forward rule blocks direct container egress; the host still reaches GitHub and Anthropic. The allow-listing proxy is not tested. Containers can still resolve DNS, and the rules are lost on checkpoint restore |
+| 7. Cost per job | **Not measured yet** |
+
+MariaDB and the heavy real-world app have not been tested either.
+
 ### If `docker exec` stays broken on a provider
 
 Generic mitigations in the reviewer itself, not per repo:

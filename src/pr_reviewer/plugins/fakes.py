@@ -181,6 +181,9 @@ class FakeSandboxProvider:
         await asyncio.to_thread(shutil.copytree, self._root(sandbox), dest, symlinks=True)
         return SnapshotRef(provider=self.name, id=snap_id, name=name)
 
+    async def delete_snapshot(self, snapshot: SnapshotRef) -> None:
+        shutil.rmtree(self._base / "snapshots" / snapshot.id, ignore_errors=True)
+
     async def fork(self, sandbox: Sandbox, *, labels: Mapping[str, str]) -> Sandbox:
         source = self._root(sandbox)
         new, root = self._new(labels)

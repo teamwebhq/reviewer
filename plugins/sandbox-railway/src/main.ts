@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 
 import { FakeBackend } from "./fake.js";
 import { RailwayBackend } from "./railway.js";
-import { type Backend, PluginError, type Sandbox } from "./types.js";
+import { type Backend, PluginError, type Sandbox, type SnapshotRef } from "./types.js";
 
 const PROTOCOL_VERSION = 1;
 
@@ -82,6 +82,9 @@ async function handle(req: Request): Promise<unknown> {
       return {};
     case "sandbox.snapshot":
       return backend.snapshot(sandbox(), String(p.name));
+    case "sandbox.delete_snapshot":
+      await backend.deleteSnapshot(p.snapshot as SnapshotRef);
+      return {};
     case "sandbox.fork":
       return backend.fork(sandbox(), (p.labels as Record<string, string>) ?? {});
     case "sandbox.destroy":

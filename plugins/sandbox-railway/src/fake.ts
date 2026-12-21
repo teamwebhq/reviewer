@@ -126,6 +126,10 @@ export class FakeBackend implements Backend {
     return { provider: this.name, id, name };
   }
 
+  async deleteSnapshot(snapshot: SnapshotRef): Promise<void> {
+    await rm(join(this.base, "snapshots", snapshot.id), { recursive: true, force: true });
+  }
+
   async fork(sandbox: Sandbox, labels: Record<string, string>): Promise<Sandbox> {
     const source = this.root(sandbox);
     const copy = this.register(labels);

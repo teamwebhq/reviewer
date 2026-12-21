@@ -9,7 +9,7 @@ A self-hosted pull request reviewer driven by a coding agent. Everything platfor
 
 v1 targets GitHub, Railway Sandboxes and Claude Code. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
-**Status:** early. The core skeleton and plugin system exist. Reviews, the GitHub and Claude plugins, and the real Railway sandbox backend come in the next milestones.
+**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend is written but has not yet run against real sandboxes. Reviews and the GitHub and Claude plugins come in the next milestones.
 
 ## Layout
 

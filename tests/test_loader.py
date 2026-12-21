@@ -61,8 +61,8 @@ async def test_exec_plugin(tmp_path: Path) -> None:
 
 
 @needs_node
-async def test_railway_entry_point_describes_itself_and_refuses_until_implemented() -> None:
-    sandbox = await load("sandbox", "railway", {"token": "x", "environment_id": "y"})
+async def test_railway_entry_point_describes_itself_and_needs_a_token() -> None:
+    sandbox = await load("sandbox", "railway")
     try:
         assert sandbox.name == "railway"
         assert {c.value for c in sandbox.capabilities} == {
@@ -72,7 +72,7 @@ async def test_railway_entry_point_describes_itself_and_refuses_until_implemente
             "docker",
         }
         assert [step.id for step in sandbox.setup_steps()] == ["railway-token"]
-        with pytest.raises(PluginError, match="not implemented"):
+        with pytest.raises(PluginError, match="needs a project token"):
             await sandbox.create(labels={}, resources=Resources())
     finally:
         await sandbox.aclose()

@@ -61,6 +61,7 @@ export interface Backend {
   readFile(sandbox: Sandbox, path: string): Promise<Buffer>;
   writeFile(sandbox: Sandbox, path: string, data: Buffer): Promise<void>;
   snapshot(sandbox: Sandbox, name: string): Promise<SnapshotRef>;
+  deleteSnapshot(snapshot: SnapshotRef): Promise<void>;
   fork(sandbox: Sandbox, labels: Record<string, string>): Promise<Sandbox>;
   destroy(sandbox: Sandbox): Promise<void>;
   list(labels: Record<string, string>): Promise<Sandbox[]>;

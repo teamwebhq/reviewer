@@ -98,14 +98,15 @@ class Forge(Protocol):                       # v1: github
 
 class SandboxProvider(Protocol):             # v1: railway (TypeScript, out-of-process)
     capabilities: set[Capability]                             # SNAPSHOT, FORK, PUBLIC_URL, DOCKER, ...
-    async def create(self, *, from_snapshot=None, resources, expose_port=None) -> Sandbox
+    async def create(self, *, labels, from_snapshot=None, resources, expose_port=None) -> Sandbox
     async def exec(self, sb, cmd, *, env, cwd, timeout) -> AsyncIterator[ExecEvent]
     async def read_file(self, sb, path) -> bytes
     async def write_file(self, sb, path, data) -> None
     async def snapshot(self, sb, name) -> SnapshotRef
-    async def fork(self, sb) -> Sandbox
+    async def delete_snapshot(self, snapshot) -> None
+    async def fork(self, sb, *, labels) -> Sandbox
     async def destroy(self, sb) -> None
-    async def list(self, *, label) -> list[Sandbox]           # for the reaper
+    async def list(self, *, labels) -> list[Sandbox]          # for the reaper
     def setup_steps(self) -> list[SetupStep]                  # Railway: project token
 
 class Agent(Protocol):                       # v1: claude
@@ -150,13 +151,8 @@ Chosen as the first sandbox plugin after comparing Railway, Fly Sprites, Cloudfl
 - **A dedicated, empty Railway environment for sandboxes** (`pr-sandboxes`). Public preview domains require `PRIVATE` network mode, which would otherwise expose the environment's private network to untrusted PR code. With no services in that environment, there is nothing to reach.
 - **Railway token:** a project token scoped to `pr-sandboxes`. IaC can't create tokens, so the plugin's setup step asks you to paste one, with a deep link to the right page.
 - **Sizes:** set per repo in `.reviewer.yml` (`environment.resources: {cpu, memory_gb}`), capped by the user's plan. Hobby or above is needed; the free tier (2 vCPU / 2 GB, 5-min idle) is too small.
-- **Reaper:** every sandbox is named `rv-<run-id>`. Anything older than its job plus TTL is destroyed by a periodic task, so a crash never leaves sandboxes running and billing.
-- **Known platform issue:** an open Railway bug makes `docker exec` enter the wrong filesystem. That breaks compose healthchecks that use exec (`pg_isready`) and `depends_on: service_healthy`. The spike measures this. If it's still open, the reviewer applies the generic mitigations described in [sandbox-providers.md](sandbox-providers.md#if-docker-exec-stays-broken-on-a-provider) automatically:
-  - host-side readiness checks over TCP/HTTP;
-  - a generated compose override that replaces exec-based healthchecks;
-  - `compose run` instead of `exec` for seed and migrate steps.
-
-  We'll also report the bug to Railway with a minimal reproduction.
+- **Reaper:** every sandbox is labelled with its run id. Railway has no sandbox names or labels, so the plugin keeps them in a file inside the sandbox and `list` never returns a sandbox without one. Anything older than its job plus TTL is destroyed by a periodic task, so a crash never leaves sandboxes running and billing.
+- **`docker exec`:** a reported Railway bug made it enter the wrong filesystem. It did not reproduce in the spike (2026-12-21): exec-based healthchecks, `service_healthy` and `compose exec -T` all worked. The [fallback mitigations](sandbox-providers.md#if-docker-exec-stays-broken-on-a-provider) are not being built unless it comes back.
 - **Egress:** Railway has no egress policy, so the reviewer installs `nftables` rules in the sandbox VM (the `DOCKER-USER` chain), plus the egress-proxy container described under External services.
 
 ### Trust boundary
@@ -306,9 +302,9 @@ Generic, driven by the repo's own commands:
 1. **Checkpoint build** (when the cache key changes or the checkpoint is older than `max_age`): fresh sandbox → clone the default branch → write variables → run `setup` → run `before_snapshot` → Railway checkpoint, named from `hash(key_files contents, key_command output, setup commands)`.
 2. **Per job:** create a sandbox from the checkpoint → check out the PR head → write variables → `start` → wait for `ready` → do the job → extractors and screenshots → destroy, or keep alive for the preview TTL (the idle timeout is set to match).
 3. **Base side:** booted from the same checkpoint (which is the default branch), in parallel with the head side, for base snapshots and screenshots. Cached per (base SHA, checkpoint).
-4. **Fallback if checkpoints don't hold Docker volumes** (to be confirmed in the spike): keep one warm sandbox per repo and `fork` it per job.
-5. **Long runs:** `claude -p` and slow commands use Railway's async exec, which streams output, can resume a dropped connection, and allows a timeout of up to 7 days.
-6. **Regions:** checkpoints boot in the region where they were captured. The reviewer pins all of a repo's sandboxes to one region, and a known checkpoint-restore problem in `europe-west4` is avoided by default.
+4. **Docker volumes survive checkpoints** (confirmed in the spike with a 4.9 GB Postgres volume), so no warm-sandbox fallback is needed. In-VM firewall rules do not survive, so they are reapplied on every boot.
+5. **Long runs:** `claude -p` and slow commands use the SDK's durable exec, which streams output and reattaches after a dropped connection. It can lose the middle of very large output (over ~8 MiB unread), so commands that produce that much write to a file.
+6. **Regions:** checkpoints boot in the region where they were captured. A reported checkpoint-restore problem in `europe-west4` did not reproduce there in the spike.
 
 How a repo seeds its data is entirely its own business. Slow seeding only affects how fresh the snapshot is, never how long a PR waits.
 
@@ -331,7 +327,7 @@ How a repo seeds its data is entirely its own business. Slow seeding only affect
 
   Stubs are injected through the compose override, and their connection env vars are rewritten to point at them.
 - **Block:** the default.
-- **Enforcement when `compose` is set:** containers get `HTTP(S)_PROXY` → egress-proxy container (allow-list + request log). A `DOCKER-USER` rule (nftables, which Railway's dockerd uses) drops direct egress from the compose network. Claude and git on the sandbox host are unaffected. Railway has no platform egress policy, so this in-VM rule is the only enforcement, and the spike must prove it works.
+- **Enforcement when `compose` is set:** containers get `HTTP(S)_PROXY` → egress-proxy container (allow-list + request log). A `DOCKER-USER` rule (nftables, which Railway's dockerd uses) drops direct egress from the compose network. Claude and git on the sandbox host are unaffected. Railway has no platform egress policy, so this in-VM rule is the only enforcement. The spike proved it blocks direct egress from containers while the host and container-to-container traffic keep working. **Known gap:** containers can still resolve DNS names, which leaves DNS as a possible way to leak data.
 - **Without compose:** proxy env vars are set for `start` and `test` commands. This is best effort, and the docs say so.
 - The proxy log feeds the `outbound` projection.
 

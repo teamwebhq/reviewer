@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 
 from pr_reviewer.domain import ExecResult, Resources, Sandbox
@@ -84,7 +86,7 @@ class SandboxConformance:
         sb = await provider.create(labels={"test": "snap"}, resources=RES)
         try:
             await provider.write_file(sb, "seed.txt", b"seeded")
-            snap = await provider.snapshot(sb, "seeded-base")
+            snap = await provider.snapshot(sb, f"conformance-{uuid4().hex[:12]}")
             await provider.write_file(sb, "after.txt", b"later")
             clones = [
                 await provider.create(
@@ -100,6 +102,10 @@ class SandboxConformance:
             finally:
                 for clone in clones:
                     await provider.destroy(clone)
+                await provider.delete_snapshot(snap)
+            await provider.delete_snapshot(snap)  # already gone: not an error
+            with pytest.raises(PluginError):
+                await provider.create(labels={}, resources=RES, from_snapshot=snap)
         finally:
             await provider.destroy(sb)
 

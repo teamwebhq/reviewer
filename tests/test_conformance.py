@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -30,13 +31,29 @@ class TestFakeSandbox(SandboxConformance):
 )
 class TestRailwayPluginOverJsonRpc(SandboxConformance):
     """The TypeScript plugin with its local backend: proves the JSON-RPC bridge and the
-    plugin's protocol handling end to end. The real Railway backend runs the same suite in
-    milestone 0, with credentials."""
+    plugin's protocol handling end to end."""
 
     @pytest.fixture
     async def provider(self, tmp_path: Path):
         provider = await ExternalSandboxProvider.start(
             ["node", str(RAILWAY_PLUGIN), "--backend=fake"], {"root": str(tmp_path)}
+        )
+        yield provider
+        await provider.aclose()
+
+
+@pytest.mark.skipif(
+    "PR_REVIEWER_TEST_RAILWAY_TOKEN" not in os.environ,
+    reason="set PR_REVIEWER_TEST_RAILWAY_TOKEN to a project token to run on real sandboxes",
+)
+class TestRailwaySandbox(SandboxConformance):
+    """The same suite on real Railway sandboxes. It costs a little and takes minutes."""
+
+    @pytest.fixture
+    async def provider(self):
+        provider = await ExternalSandboxProvider.start(
+            ["node", str(RAILWAY_PLUGIN)],
+            {"token": os.environ["PR_REVIEWER_TEST_RAILWAY_TOKEN"], "idle_minutes": "10"},
         )
         yield provider
         await provider.aclose()
