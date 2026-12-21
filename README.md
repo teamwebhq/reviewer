@@ -9,7 +9,7 @@ A self-hosted pull request reviewer driven by a coding agent. Everything platfor
 
 v1 targets GitHub, Railway Sandboxes and Claude Code. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
-**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. Webhooks have only been tested with sample payloads. The Claude plugin runs Claude Code in a sandbox. Reviews, which join these together, come next.
+**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. Webhooks have only been tested with sample payloads. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end. Replies, fixes and deployment come next.
 
 ## Layout
 
@@ -19,6 +19,7 @@ src/pr_reviewer/
   plugins/               interfaces, capabilities, loader, JSON-RPC bridge, fakes
   db/                    SQLite (WAL) + Alembic migrations
   jobs.py                durable job queue on SQLite
+  review.py              the review flow
   app.py                 FastAPI control plane (webhooks, health)
   setup.py               setup wizard; plugin_settings.py stores its answers encrypted
 plugins/forge-github/    GitHub plugin: webhooks, reviews, check runs, pushes
@@ -47,7 +48,19 @@ FORGE=github uv run pr-reviewer
 
 Open the setup link printed in the log and create the GitHub App there. Its private key goes straight into the reviewer's database, encrypted. On a public address, set `PUBLIC_URL` so that GitHub can send webhooks. An App created from a local address has no webhook.
 
-The live tests use that App on a throwaway repository: `PR_REVIEWER_TEST_GITHUB_REPO=owner/name uv run pytest plugins/forge-github`.
+### Reviewing a pull request by hand
+
+Set `SANDBOX=railway` and `AGENT=claude` too, and fill in both on the setup page. Then:
+
+```sh
+uv run pr-reviewer review owner/name#123
+```
+
+A deployment that gets webhooks does this by itself for new and updated pull requests, and when someone with write access comments `/reviewer review`. It skips drafts.
+
+### Live tests
+
+The GitHub live tests use that App on a throwaway repository: `PR_REVIEWER_TEST_GITHUB_REPO=owner/name uv run pytest plugins/forge-github`.
 
 ## Security: only use it on repositories you trust
 

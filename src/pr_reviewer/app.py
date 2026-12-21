@@ -15,11 +15,13 @@ from pr_reviewer import __version__
 from pr_reviewer.config import Settings
 from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
 from pr_reviewer.db.models import WebhookDelivery
-from pr_reviewer.events import ForgeEvent
+from pr_reviewer.domain import Permission, PullRequestRef
+from pr_reviewer.events import CommandIssued, ForgeEvent, PullRequestChanged
 from pr_reviewer.jobs import JobQueue
 from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import WebhookRejected
 from pr_reviewer.plugins.loader import KINDS, Plugins, load_all
+from pr_reviewer.review import Reviewer
 from pr_reviewer.setup import SetupWizard
 
 log = logging.getLogger(__name__)
@@ -33,12 +35,43 @@ def _concurrency_key(event: ForgeEvent) -> str | None:
     return f"{pr.repo.forge}:{pr.repo.full_name}#{pr.number}"
 
 
-def register_handlers(queue: JobQueue, plugins: Plugins) -> None:
+def register_handlers(queue: JobQueue, plugins: Plugins, reviewer: Reviewer) -> None:
+    async def enqueue_review(event: PullRequestChanged | CommandIssued, *, force: bool) -> None:
+        key = _concurrency_key(event)
+        await queue.enqueue(
+            "review",
+            {"pr": event.pr.model_dump(mode="json"), "force": force},
+            concurrency_key=key,
+            dedupe_key=f"review:{key}:{force}",
+        )
+
     @queue.handler("forge_event")
     async def handle_forge_event(payload: dict[str, Any]) -> None:
         event = _event.validate_python(payload["event"])
-        # Milestone 2 routes these to the review / reply / conflict flows.
         log.info("received %s (delivery %s)", event.type, event.delivery_id)
+        match event:
+            case PullRequestChanged() if event.action != "closed" and not event.by_self:
+                await enqueue_review(event, force=False)
+            case CommandIssued(command="review"):
+                permission = await plugins.forge.permission(event.pr.repo, event.author)
+                if permission in (Permission.WRITE, Permission.ADMIN):
+                    await enqueue_review(event, force=True)
+        # Milestones 3 and 5 add replies and merge conflicts.
+
+    @queue.handler("review")
+    async def handle_review(payload: dict[str, Any]) -> None:
+        ref = PullRequestRef.model_validate(payload["pr"])
+        await reviewer.review(ref, force=payload["force"])
+
+
+async def load_configured(settings: Settings, store: PluginSettings) -> Plugins:
+    """The selected plugins, with the options from the setup wizard and the environment."""
+    selected = {kind: getattr(settings, kind) for kind in KINDS}
+    options = {  # env vars win over what the setup wizard saved
+        kind: {**await store.get(kind, name), **settings.plugin_options(kind)}
+        for kind, name in selected.items()
+    }
+    return await load_all(selected, options)
 
 
 def create_app(settings: Settings | None = None, *, plugins: Plugins | None = None) -> FastAPI:
@@ -49,21 +82,14 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         await asyncio.to_thread(run_migrations, settings.database_path)
         engine = make_engine(settings.database_path)
         sessions = make_sessionmaker(engine)
-        selected = {kind: getattr(settings, kind) for kind in KINDS}
         store = PluginSettings(sessions, settings.encryption_key)
-        loaded = plugins or await load_all(
-            selected,
-            {  # env vars win over what the setup wizard saved
-                kind: {**await store.get(kind, name), **settings.plugin_options(kind)}
-                for kind, name in selected.items()
-            },
-        )
+        loaded = plugins or await load_configured(settings, store)
         wizard = SetupWizard(settings, store, loaded)
         app.include_router(wizard.router())
         app.state.wizard = wizard
         wizard.announce()
         queue = JobQueue(sessions, concurrency=settings.worker_concurrency)
-        register_handlers(queue, loaded)
+        register_handlers(queue, loaded, Reviewer(sessions, loaded))
         app.state.settings = settings
         app.state.sessions = sessions
         app.state.plugins = loaded

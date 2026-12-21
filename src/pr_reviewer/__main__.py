@@ -1,23 +1,65 @@
-"""`pr-reviewer` command: runs the control plane."""
+"""`pr-reviewer` command: runs the control plane, or a single review."""
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
 import os
+import re
+
+from pr_reviewer.app import create_app, load_configured
+from pr_reviewer.config import Settings
+from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
+from pr_reviewer.domain import PullRequestRef, RepoRef
+from pr_reviewer.plugin_settings import PluginSettings
+from pr_reviewer.review import Reviewer
+
+
+def pull_request(value: str) -> tuple[str, str, int]:
+    match = re.fullmatch(r"(.+)/([^/#]+)#(\d+)", value)
+    if not match:
+        raise argparse.ArgumentTypeError("expected owner/name#number")
+    return match[1], match[2], int(match[3])
+
+
+async def review_once(owner: str, name: str, number: int) -> None:
+    settings = Settings()
+    run_migrations(settings.database_path)
+    engine = make_engine(settings.database_path)
+    sessions = make_sessionmaker(engine)
+    plugins = await load_configured(settings, PluginSettings(sessions, settings.encryption_key))
+    try:
+        repo = RepoRef(forge=plugins.forge.name, owner=owner, name=name)
+        ref = PullRequestRef(repo=repo, number=number)
+        review = await Reviewer(sessions, plugins).review(ref, force=True)
+        assert review is not None
+        cost = f"${review.cost_usd:.2f}" if review.cost_usd is not None else "unknown"
+        print(f"{review.summary}\n\n{len(review.findings)} findings, cost {cost}")
+        for f in review.findings:
+            print(f"- [{f.severity}/{f.confidence}] {f.file}:{f.line} {f.title}")
+    finally:
+        await plugins.aclose()
+        await engine.dispose()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="pr-reviewer")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
+    commands = parser.add_subparsers(dest="command", metavar="{review}")
+    once = commands.add_parser("review", help="review one pull request now, without a webhook")
+    once.add_argument("pr", type=pull_request, metavar="owner/name#number")
     args = parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs every request
+    if args.command == "review":
+        asyncio.run(review_once(*args.pr))
+        return
 
     import uvicorn
 
-    from pr_reviewer.app import create_app
-
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     uvicorn.run(create_app(), host=args.host, port=args.port)
 
 
