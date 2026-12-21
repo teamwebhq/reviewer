@@ -33,6 +33,8 @@ from pr_reviewer.screenshots import TOOLS, prepare_browser
 from pr_reviewer.workspace import WORKDIR, CommandFailed, Workspace
 
 log = logging.getLogger(__name__)
+# An agent that once gets the form of its answer wrong tends to repeat that. A new one rarely does.
+ATTEMPTS = 2
 MAX_DIFF_BYTES = 1_000_000
 MAX_HUNK_LINES = 300
 MAX_PICTURES = 20
@@ -58,8 +60,9 @@ class Tour(BaseModel):
     after: str = Field(description="How it works now, in one or two sentences")
     steps: list[TourStep] = Field(description="In the order in which they are easiest to follow")
     check: list[str] = Field(
+        default=[],
         description="What a person should decide or check for themselves, most important first. "
-        "At most five. Not what tests already show"
+        "At most five. Not what tests already show",
     )
 
 
@@ -151,6 +154,9 @@ First read the diff to see what a user would notice. Try that as a whole, from s
 and then what could go wrong: empty and wrong input, unusual values, going back, a phone's width.
 Then look briefly at the pages next to it. If a user wouldn't notice anything of this change,
 check in a few steps that the main pages still work, and stop.
+
+Do it all through the pages, not with requests of your own: those lack what the page sends along, so
+their answers mean nothing to a user.
 
 Look at your pictures before you judge by them. Say "problem" only for what you saw go wrong.
 Suggest improvements that this app's users would really notice: things that are confusing, hard to
@@ -272,19 +278,23 @@ class Explainer:
     async def _run(
         self, app: App, kind: AgentTaskKind, prompt: str, schema: dict[str, Any], policy: Policy
     ) -> tuple[dict[str, Any], float | None]:
-        result = await app.space.run_agent(
-            AgentTask(
-                kind=kind,
-                workdir=WORKDIR,
-                prompt=prompt,
-                output_schema=schema,
-                skills=policy.skills,
-                timeout_s=TASK_TIMEOUT_S,
-            )
+        task = AgentTask(
+            kind=kind,
+            workdir=WORKDIR,
+            prompt=prompt,
+            output_schema=schema,
+            skills=policy.skills,
+            timeout_s=TASK_TIMEOUT_S,
         )
-        if not result.ok or result.output is None:
-            raise PluginError(result.error or "the agent failed")
-        return result.output, result.usage.cost_usd
+        cost: float | None = None
+        for attempt in range(1, ATTEMPTS + 1):
+            result = await app.space.run_agent(task)
+            if result.usage.cost_usd is not None:
+                cost = (cost or 0) + result.usage.cost_usd
+            if result.ok and result.output is not None:
+                return result.output, cost
+            log.warning("%s, attempt %d: %s", kind, attempt, result.error)
+        raise PluginError(result.error or "the agent failed")
 
     async def _tour(
         self, app: App, pr: PullRequest, policy: Policy, files: list[dict[str, Any]]

@@ -58,16 +58,25 @@ def dependencies(path: str, text: str) -> list[Entity]:
     return [Entity(key=f"{k} ({path})", attrs={"version": v}) for k, v in found.items()]
 
 
+def _flat(about: dict[Any, Any], prefix: str = "") -> dict[str, str]:
+    """Nested settings each under their own name, so that a change shows only what changed."""
+    result: dict[str, str] = {}
+    for name, value in about.items():
+        if isinstance(value, dict) and value:
+            result |= _flat(value, f"{prefix}{name} ")
+        else:
+            shown = value if isinstance(value, str) else json.dumps(value, default=str)
+            result[f"{prefix}{name}"] = shown
+    return result
+
+
 def compose_services(path: str, text: str) -> list[Entity]:
     data = yaml.safe_load(text)
     services = data.get("services") if isinstance(data, dict) else None
     return [
         Entity(
             key=f"{name} ({path})",
-            attrs={
-                str(k): v if isinstance(v, str) else json.dumps(v, default=str)
-                for k, v in (about or {}).items()
-            },
+            attrs=_flat(about or {}),
         )
         for name, about in (services or {}).items()
     ]
@@ -149,14 +158,16 @@ def flask_routes(output: str) -> list[Entity]:
     if not rulers:
         raise ValueError("that isn't what `flask routes` prints")
     header = re.split(r"\s{2,}", lines[rulers[0] - 1].strip().lower())
-    routes = []
+    routes: dict[str, Entity] = {}
     for line in lines[rulers[0] + 1 :]:
         about = dict(zip(header, re.split(r"\s{2,}", line.strip()), strict=False))
         if "rule" in about:
-            endpoint = about.get("endpoint", "")
-            key = f"{about.get('methods', '')} {about['rule']}".strip()
-            routes.append(Entity(key=key, attrs={"endpoint": endpoint}))
-    return routes
+            attrs = {"methods": about.get("methods", ""), "endpoint": about.get("endpoint", "")}
+            key = about["rule"]
+            if key in routes:  # one view for each method
+                key += f" ({attrs['methods']})"
+            routes[key] = Entity(key=key, attrs=attrs)
+    return list(routes.values())
 
 
 async def _runtime(app: App) -> Structure:

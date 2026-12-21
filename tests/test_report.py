@@ -5,6 +5,7 @@ import pytest
 import pr_reviewer.app_check as app_check
 import pr_reviewer.explain as explain
 from pr_reviewer.app_check import AppCheck
+from pr_reviewer.domain import AgentResult, AgentUsage
 from pr_reviewer.explain import numbered, parse_diff
 from pr_reviewer.projections import compare, compose_services, dependencies, flask_routes
 from pr_reviewer.reports import Reports
@@ -89,6 +90,23 @@ async def test_one_part_may_fail(app: App, agent: WorkingAgent, forge: LocalForg
     assert "The explanation could not be made" in html
 
 
+async def test_second_attempt(app: App, agent: WorkingAgent, monkeypatch) -> None:
+    agent.responses["walkthrough"] = TOUR
+    run, failures = agent.run, [1]
+
+    async def flaky(sandboxes, sandbox, task):
+        if task.kind.value == "walkthrough" and failures:
+            failures.pop()
+            return AgentResult(ok=False, error="bad form", usage=AgentUsage(cost_usd=1))
+        return await run(sandboxes, sandbox, task)
+
+    monkeypatch.setattr(agent, "run", flaky)
+    await app.configure(explain=True)
+    await app.opened()
+    _, html = await page(app)
+    assert "It changes add." in html and "$1.00" in html
+
+
 async def test_link_is_posted_and_stays(app: App, plugins, forge: LocalForge) -> None:
     from pr_reviewer.environment import Environments
 
@@ -149,8 +167,10 @@ def test_projections() -> None:
     assert result["changed"][0]["attrs"] == [
         {"name": "version", "before": "==3.0", "after": "==3.1"}
     ]
-    [service] = compose_services("compose.yml", "services: {db: {image: x, ports: [1]}}")
-    assert service.attrs == {"image": "x", "ports": "[1]"}
+    [service] = compose_services(
+        "compose.yml", "services: {db: {image: x, ports: [1], env: {A: b}}}"
+    )
+    assert service.attrs == {"image": "x", "ports": "[1]", "env A": "b"}
     assert "problem" in compare({}, {"T": []})[0]
     output = """noise
 Endpoint  Methods    Rule
@@ -158,6 +178,7 @@ Endpoint  Methods    Rule
 item      GET, POST  /items/<id>
 """
     [route] = flask_routes(output)
-    assert route.key == "GET, POST /items/<id>" and route.attrs == {"endpoint": "item"}
+    assert route.key == "/items/<id>"
+    assert route.attrs == {"methods": "GET, POST", "endpoint": "item"}
     with pytest.raises(ValueError):
         flask_routes("no")

@@ -100,12 +100,13 @@ class AppCheck:
         pages = []
         for route, after in look.after.items():
             before, changed = look.before.get(route), route in look.changed
-            show_before = before if changed else None
+            new = changed and (before is None or before.status == 404 > after.status)
+            show_before = before if changed and not new else None
             pages.append(
                 {
                     "route": route,
                     "changed": changed,
-                    "new": changed and (before is None or before.status == 404 > after.status),
+                    "new": new,
                     "status": after.status,
                     "status_before": before.status if before else None,
                     "after": await publish(self._plugins.store, after.png),
