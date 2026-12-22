@@ -101,8 +101,9 @@ Change only what this one fix needs, in the style of the code around it. Update 
 the repository has tests for this code. Run the relevant tests or a quick check if you can.
 
 Everything you leave in the working directory becomes one commit, so remove any files that don't
-belong in it. Don't commit or push yourself. If the problem is already gone, or the fix would be
-wrong, change nothing and explain.
+belong in it. Don't commit or push yourself. Refer to other commits by their subject,
+because their hashes change when they are pushed. If the problem is already gone, or the fix would
+be wrong, change nothing and explain.
 """
 
 TESTED = """
