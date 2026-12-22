@@ -150,6 +150,8 @@ class PullRequestRow(Base):
     own_rounds: Mapped[int] = mapped_column(Integer, default=0)  # pushes in a row, unprompted
     conflict_tried_head: Mapped[str | None] = mapped_column(String(64))
     app_comment: Mapped[bool] = mapped_column(default=False)  # it has one, to keep up to date
+    # When the cleanup of pictures first saw it closed.
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class EnvironmentRow(Base):

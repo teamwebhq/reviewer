@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import TypeAdapter
 from sqlalchemy.exc import IntegrityError
 
-from pr_reviewer import __version__
+from pr_reviewer import __version__, cleanup
 from pr_reviewer.config import Settings
 from pr_reviewer.conflicts import Resolver
 from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
@@ -71,6 +71,7 @@ def register_handlers(
     settings: ReviewSettingsStore,
     environments: Environments,
     explainer: Explainer,
+    pictures: cleanup.Cleanup,
 ) -> None:
     async def enqueue_review(event: PullRequestChanged | CommandIssued, *, force: bool) -> None:
         key = _concurrency_key(event)
@@ -186,6 +187,12 @@ def register_handlers(
             pr = await plugins.forge.get_pull_request(ref)
             await environments.refresh(pr)
 
+    @queue.handler(cleanup.JOB)
+    async def handle_pictures(payload: dict[str, Any]) -> None:
+        # First, so that a failure doesn't end the series.
+        await queue.enqueue(cleanup.JOB, dedupe_key=cleanup.JOB, delay_s=cleanup.EVERY_S)
+        await pictures.sweep()
+
 
 async def load_configured(settings: Settings, store: PluginSettings) -> Plugins:
     """The selected plugins, with the options from the setup wizard and the environment."""
@@ -228,6 +235,7 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
             review_settings,
             Environments(sessions, loaded, store),
             Explainer(sessions, loaded, store),
+            cleanup.Cleanup(sessions, loaded, settings.keep_pictures_days),
         )
         app.state.settings = settings
         app.state.sessions = sessions
@@ -236,6 +244,7 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         app.state.review_settings = review_settings
         if settings.start_worker:
             await queue.start()
+            await queue.enqueue(cleanup.JOB, dedupe_key=cleanup.JOB)
         try:
             yield
         finally:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from pr_reviewer.app import register_handlers
+from pr_reviewer.cleanup import Cleanup
 from pr_reviewer.conflicts import Resolver
 from pr_reviewer.domain import (
     CheckState,
@@ -133,6 +134,7 @@ async def test_events_lead_to_reviews(
         settings,
         Environments(sessions, plugins),
         Explainer(sessions, plugins),
+        Cleanup(sessions, plugins),
     )
 
     async def deliver(event) -> int:

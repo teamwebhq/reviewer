@@ -16,6 +16,7 @@ import json
 import shutil
 import tempfile
 from collections.abc import AsyncIterator, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -410,6 +411,7 @@ class MemoryArtifactStore:
 
     def __init__(self, options: Mapping[str, str] | None = None) -> None:
         self.objects: dict[str, tuple[bytes, str]] = {}
+        self.stored_at: dict[str, datetime] = {}
 
     def setup_steps(self) -> list[SetupStep]:
         return []
@@ -419,6 +421,7 @@ class MemoryArtifactStore:
 
     async def put(self, key: str, data: bytes, content_type: str) -> None:
         self.objects[key] = (data, content_type)
+        self.stored_at[key] = datetime.now(UTC)
 
     async def get(self, key: str) -> bytes:
         try:
@@ -428,3 +431,10 @@ class MemoryArtifactStore:
 
     async def url(self, key: str, ttl_s: int = 3600) -> str:
         return f"memory://{key}"
+
+    async def keys(self, prefix: str) -> dict[str, datetime]:
+        return {key: at for key, at in self.stored_at.items() if key.startswith(prefix)}
+
+    async def delete(self, key: str) -> None:
+        self.objects.pop(key, None)
+        self.stored_at.pop(key, None)

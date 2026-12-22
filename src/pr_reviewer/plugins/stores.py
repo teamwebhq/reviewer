@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pr_reviewer.domain import SetupStep
@@ -45,3 +46,21 @@ class DiskArtifactStore:
 
     async def url(self, key: str, ttl_s: int = 3600) -> str:
         return self._path(key).as_uri()
+
+    async def keys(self, prefix: str) -> dict[str, datetime]:
+        def find() -> dict[str, datetime]:
+            files = {
+                path.relative_to(self._root).as_posix(): path
+                for path in self._root.rglob("*")
+                if path.is_file()
+            }
+            return {
+                key: datetime.fromtimestamp(path.stat().st_mtime, UTC)
+                for key, path in files.items()
+                if key.startswith(prefix)
+            }
+
+        return await asyncio.to_thread(find)
+
+    async def delete(self, key: str) -> None:
+        await asyncio.to_thread(self._path(key).unlink, missing_ok=True)

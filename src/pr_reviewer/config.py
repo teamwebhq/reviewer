@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # Opens /setup. When unset, a new one is made at each start and printed in the log.
     setup_token: str | None = None
 
+    # How long the pictures of a closed pull request stay.
+    keep_pictures_days: int = 30
+
     worker_concurrency: int = 4
     start_worker: bool = True
 

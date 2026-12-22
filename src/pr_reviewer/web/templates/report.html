@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}#{{ ref.number }} {{ about.title or ref.repo.full_name }}{% endblock %}
 {% block tab %}{% endblock %}
+{% macro removed(section) %}{% if section.data.get("pictures_removed") %}<p class="note">The pictures were deleted, because the pull request has been closed for a while.</p>{% endif %}{% endmacro %}
 {% macro picture(name, alt) %}<a href="/screenshots/{{ name }}.png" target="_blank"><img src="/screenshots/{{ name }}.png" alt="{{ alt }}"></a>{% endmacro %}
 {% macro hunk(h) %}
 <figure class="hunk"><figcaption>{{ h.path }}<span>line {{ h.line }}</span></figcaption>
@@ -163,17 +164,18 @@ section + section { margin-top: 4rem !important; }
 <h2>How it looks</h2>
 {% if app and app.data.pages %}
 {{ stale(app) }}
+{{ removed(app) }}
 {% for page in app.data.pages if page.changed %}
 <h3><code>{{ page.route }}</code>{% if page.new %} <span class="tag added">New</span>{% endif %}{% if page.status >= 400 %} <span class="tag problem">Answers {{ page.status }}</span>{% endif %}</h3>
-<div class="compare">
+{% if page.after %}<div class="compare">
 {% if page.before %}<div><h3>Before</h3>{{ picture(page.before, page.route ~ " before") }}</div>{% endif %}
 <div><h3>With this change</h3>{{ picture(page.after, page.route ~ " with this change") }}</div>
-</div>
+</div>{% endif %}
 {% endfor %}
 {% set same = app.data.pages | rejectattr("changed") | list %}
 {% if same %}
 <details{% if same | length == app.data.pages | length %} open{% endif %}><summary class="muted">Pages that look the same ({{ same | length }})</summary>
-<div class="compare">{% for page in same %}<div><h3>{{ page.route }}</h3>{{ picture(page.after, page.route) }}</div>{% endfor %}</div>
+<div class="compare">{% for page in same %}<div><h3>{{ page.route }}</h3>{% if page.after %}{{ picture(page.after, page.route) }}{% endif %}</div>{% endfor %}</div>
 </details>
 {% endif %}
 {% elif app and app.data.problem %}
@@ -189,6 +191,7 @@ section + section { margin-top: 4rem !important; }
 <h2>Trying it out</h2>
 {% if explored and explored.state == "done" %}
 {{ stale(explored) }}
+{{ removed(explored) }}
 {{ explored.data.summary | prose }}
 {% for step in explored.data.steps %}
 <div class="step">

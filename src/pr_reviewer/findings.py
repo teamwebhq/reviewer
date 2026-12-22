@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -80,7 +82,7 @@ class Findings:
             forge=key[0], repo=key[1], number=key[2], automatic_fixes=0, own_rounds=0
         )
 
-    async def update_state(self, ref: PullRequestRef, **values: str | int) -> None:
+    async def update_state(self, ref: PullRequestRef, **values: Any) -> None:
         row = await self.state(ref)
         for name, value in values.items():
             setattr(row, name, value)

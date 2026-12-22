@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -289,3 +289,11 @@ async def test_disk_store(tmp_path) -> None:
     for key in ("nope", "../a.txt", ""):
         with pytest.raises(PluginError):
             await store.get(key)
+    await store.put("z.png", b"2", "image/png")
+    [(key, at)] = (await store.keys("x/")).items()
+    assert key == "x/y.png" and abs(datetime.now(UTC) - at) < timedelta(minutes=1)
+    for _ in range(2):  # the second time, it is gone already
+        await store.delete(key)
+    assert list(await store.keys("")) == ["z.png"]
+    with pytest.raises(PluginError):
+        await store.delete("../a.txt")

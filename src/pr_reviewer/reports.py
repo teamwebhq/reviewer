@@ -19,8 +19,11 @@ ABOUT, APP, STRUCTURE = "about", "app", "structure"
 CHANGES, TOUR, EXPLORATION = "changes", "tour", "exploration"
 
 
+PICTURES = "screenshots/"
+
+
 def artifact_key(picture: str) -> str:
-    return f"screenshots/{picture}.png"
+    return f"{PICTURES}{picture}.png"
 
 
 async def publish(store: ArtifactStore, png: bytes) -> str:

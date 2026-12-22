@@ -128,7 +128,7 @@ Everything is optional. Commands run in the root of the checkout, in a sandbox w
 - **`test`** runs before a fix or a merge is pushed. If the tests fail and didn't before, nothing is pushed. It must test the code in the checkout, so if your image contains the code, build it (`--build`).
 - **`screenshots`** are taken with the pull request and without it. Pages that look different are shown side by side in a comment.
 
-GitHub has to fetch the pictures, so they need `PUBLIC_URL`, and anyone who has a picture's address can open it. The addresses are random. They are kept in the `artifacts` folder next to the database, and aren't deleted yet.
+GitHub has to fetch the pictures, so they need `PUBLIC_URL`, and anyone who has a picture's address can open it. The addresses are random. The pictures are kept in the `artifacts` folder next to the database. Once a day, the reviewer deletes those that a newer review has replaced, and those of pull requests that have been closed for 30 days (`KEEP_PICTURES_DAYS`). Comments on such an old pull request then show no pictures, and the report says that they were deleted.
 
 A repository's page in the web UI shows whether setup worked, and lets you have it run again.
 

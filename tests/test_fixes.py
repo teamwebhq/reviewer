@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from pr_reviewer.app import register_handlers
+from pr_reviewer.cleanup import Cleanup
 from pr_reviewer.conflicts import Resolver
 from pr_reviewer.domain import (
     AgentResult,
@@ -93,6 +94,7 @@ class App:
             self.settings,
             Environments(sessions, plugins, saved),
             Explainer(sessions, plugins, saved),
+            Cleanup(sessions, plugins),
         )  # type: ignore[arg-type]
 
     async def configure(self, **settings) -> None:

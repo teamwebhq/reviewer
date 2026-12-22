@@ -8,6 +8,7 @@ an implementation behaves the way the core expects.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping
+from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 from pr_reviewer.domain import (
@@ -245,3 +246,11 @@ class ArtifactStore(Plugin, Protocol):
     async def get(self, key: str) -> bytes: ...
 
     async def url(self, key: str, ttl_s: int = 3600) -> str: ...
+
+    async def keys(self, prefix: str) -> dict[str, datetime]:
+        """What is stored under a prefix, and when (with a time zone) it was put there."""
+        ...
+
+    async def delete(self, key: str) -> None:
+        """Fine if it is gone already."""
+        ...
