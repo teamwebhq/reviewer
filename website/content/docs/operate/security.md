@@ -39,6 +39,8 @@ The sandboxes run in an environment of their own. Keep it empty: a sandbox can r
 
 To sign everyone out of the web UI, change `SETUP_TOKEN`.
 
+The sign-in link is the only key to the settings, so make `SETUP_TOKEN` long and random. The reviewer takes 30 wrong tokens a minute, and then none for the rest of that minute. Its log leaves out the tokens and codes in the addresses that people open, but not the sign-in link that it prints when it starts without a `SETUP_TOKEN`.
+
 ## If something leaked
 
 - **Claude:** revoke the token or key, and save a new one under **Connections**.

@@ -13,7 +13,7 @@ Set them in the Railway dashboard. An [upgrade](../../operate/updating/) leaves 
 | Variable | What it is | Default |
 |---|---|---|
 | `PUBLIC_URL` | the address of the reviewer. It is used in links, webhooks and pictures | the address of the request |
-| `SETUP_TOKEN` | the secret in the sign-in link. Changing it signs everyone out | a new one at each start |
+| `SETUP_TOKEN` | the secret in the sign-in link: make it long and random, 16 characters or more. Changing it signs everyone out | a new one at each start |
 | `ENCRYPTION_KEY` | encrypts tokens, keys and variables in the database | none: nothing can be saved |
 | `DATABASE_PATH` | the SQLite file. Pictures are kept in `artifacts` next to it | `data/reviewer.db` |
 | `KEEP_PICTURES_DAYS` | how long the pictures of a closed pull request are kept | `30` |

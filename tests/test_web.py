@@ -151,6 +151,51 @@ def test_a_session_outlives_a_restart_but_not_a_new_token(
             assert restarted.get("/").status_code == status
 
 
+def test_guessing_the_token_is_slow(
+    settings: Settings, plugins: Plugins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("reviewbyrobot.web.auth.MAX_WRONG", 3)
+    with TestClient(create_app(settings, plugins=plugins)) as client:
+        for _ in range(3):
+            assert client.get("/login?token=guess").status_code == 401
+        for attempt in (client.get("/login?token=open-sesame"), client.get("/setup?token=x")):
+            assert attempt.status_code == 429 and "Try again in a minute" in attempt.text
+        assert client.post("/login", data={"token": "open-sesame"}).status_code == 429
+        assert client.get("/").status_code == 401
+        monkeypatch.setattr("reviewbyrobot.web.auth.WRONG_WINDOW_S", 0)  # a minute later
+        assert client.get("/login?token=open-sesame").status_code == 200
+
+
+def test_cookies_are_for_https_only_behind_a_proxy(settings: Settings, plugins: Plugins) -> None:
+    with TestClient(create_app(settings, plugins=plugins), follow_redirects=False) as client:
+        plain = client.get("/login?token=open-sesame")
+        assert "Secure" not in plain.headers["set-cookie"]
+        proxied = client.get("/login?token=open-sesame", headers={"X-Forwarded-Proto": "https"})
+        assert "Secure" in proxied.headers["set-cookie"]
+
+
+def test_the_access_log_has_no_secrets() -> None:
+    import logging
+
+    from reviewbyrobot.__main__ import HideSecrets
+
+    def logged(address: str) -> str:
+        args = ("127.0.0.1:1", "GET", address, "1.1", 303)
+        record = logging.LogRecord(
+            "uvicorn.access", logging.INFO, "", 0, "%s %s %s %s %d", args, None
+        )
+        assert HideSecrets().filter(record)
+        return record.getMessage()
+
+    assert "open-sesame" not in logged("/login?token=open-sesame")
+    assert "open-sesame" not in logged("/setup?x=1&token=open-sesame")
+    assert "s3" not in logged("/setup/forge/github-app/callback?code=s3cret&state=s3")
+    assert "/report/abc/agent/[hidden].md?items=F1" in logged(
+        "/report/abc/agent/YQ.1.ff.md?items=F1"
+    )
+    assert logged("/repos/acme/app?saved").endswith("GET /repos/acme/app?saved 1.1 303")
+
+
 def test_sign_out(client: TestClient) -> None:
     client.post("/logout")
     assert client.get("/").status_code == 401

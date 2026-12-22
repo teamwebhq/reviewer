@@ -165,7 +165,7 @@ class Readers:
             max_age=age,
             httponly=True,
             samesite="lax",
-            secure=self._auth.base_url(request).startswith("https://"),
+            secure=self._auth.secure(request),
         )
 
     async def come_back(self, request: Request) -> Response:
@@ -175,6 +175,8 @@ class Readers:
         params = request.query_params
         state, _, rest = request.cookies.get(PENDING, "").partition(".")
         verifier, _, token = rest.partition(".")
+        if not re.fullmatch(r"[\w-]+", token, re.ASCII):  # a cookie is no more ours than a link
+            token = ""
         if not state or not hmac.compare_digest(state.encode(), params.get("state", "").encode()):
             return self._page(400, problem="That took too long. Open the report again.")
         if "code" not in params:
@@ -185,7 +187,7 @@ class Readers:
             )
         except PluginError as exc:
             return self._page(502, token=token, problem=f"Couldn't sign you in: {exc}")
-        response = RedirectResponse(f"/report/{token}", 303)
+        response = RedirectResponse(f"/report/{token}" if token else "/", 303)
         self._set(request, response, COOKIE, self._seal("reader", user, SESSION_S), SESSION_S)
         response.delete_cookie(PENDING)
         return response

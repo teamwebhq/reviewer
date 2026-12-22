@@ -11,6 +11,7 @@ import hmac
 import logging
 import secrets
 import time
+from collections import deque
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
@@ -22,14 +23,23 @@ from reviewbyrobot.web.render import read_form, render
 log = logging.getLogger(__name__)
 COOKIE = "session"
 SESSION_S = 30 * 24 * 3600
+# Wrong tokens a minute, from everyone together: behind a proxy, all requests come from one address.
+MAX_WRONG = 30
+WRONG_WINDOW_S = 60
+SHORT_TOKEN = 16
 
 
 class NotSignedIn(Exception):
-    pass
+    status = 401
+
+
+class TooManyTries(NotSignedIn):
+    status = 429
 
 
 async def sign_in_page(request: Request, exc: Exception) -> Response:
-    return render("sign_in.html", status=401, problem=str(exc))
+    status = exc.status if isinstance(exc, NotSignedIn) else 401
+    return render("sign_in.html", status=status, problem=str(exc))
 
 
 class Auth:
@@ -41,11 +51,18 @@ class Auth:
         secret = secrets.token_hex() if known else settings.encryption_key
         # With the token in the key, changing SETUP_TOKEN signs everyone out.
         self._key = f"session\0{secret}\0{settings.setup_token or ''}".encode()
+        self._wrong: deque[float] = deque()
 
     def announce(self) -> None:
         if self.settings.setup_token is None:
             base = (self.settings.public_url or "http://localhost:<port>").rstrip("/")
             log.info("sign in: %s/login?token=%s", base, self.token)
+        elif len(self.settings.setup_token) < SHORT_TOKEN:
+            log.warning(
+                "SETUP_TOKEN has fewer than %s characters. Whoever guesses it can change every "
+                "setting, so use a long random one.",
+                SHORT_TOKEN,
+            )
 
     def router(self) -> APIRouter:
         router = APIRouter(include_in_schema=False)
@@ -56,6 +73,12 @@ class Auth:
 
     def base_url(self, request: Request) -> str:
         return (self.settings.public_url or str(request.base_url)).rstrip("/")
+
+    def secure(self, request: Request) -> bool:
+        """Whether cookies should only travel over HTTPS. A proxy in front says in a header that
+        it was used. Someone who sends that header themselves only loses their own cookie."""
+        forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+        return self.base_url(request).startswith("https://") or forwarded == "https"
 
     def sign(self, text: str) -> str:
         return hmac.new(self._key, text.encode(), hashlib.sha256).hexdigest()
@@ -82,7 +105,14 @@ class Auth:
                 raise HTTPException(403, "this form was sent from another site")
 
     def sign_in(self, request: Request, token: str, target: str) -> Response:
+        # Nothing else stands between the internet and the settings, so guessing has to be slow.
+        now = time.monotonic()
+        while self._wrong and now - self._wrong[0] >= WRONG_WINDOW_S:
+            self._wrong.popleft()
+        if len(self._wrong) >= MAX_WRONG:
+            raise TooManyTries("Too many wrong tokens. Try again in a minute.")
         if not secrets.compare_digest(token.strip().encode(), self.token.encode()):
+            self._wrong.append(now)
             raise NotSignedIn("That token isn't right.")
         expires = str(int(time.time()) + SESSION_S)
         response = RedirectResponse(target, 303)
@@ -92,7 +122,7 @@ class Auth:
             max_age=SESSION_S,
             httponly=True,
             samesite="lax",  # sent when GitHub redirects back, not with cross-site POSTs
-            secure=self.base_url(request).startswith("https://"),
+            secure=self.secure(request),
         )
         return response
 

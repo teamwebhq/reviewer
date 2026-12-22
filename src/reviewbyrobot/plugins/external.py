@@ -45,7 +45,7 @@ class ExternalSandboxProvider:
     async def start(
         cls, argv: list[str], options: Mapping[str, str] | None = None
     ) -> ExternalSandboxProvider:
-        provider = cls(StdioJsonRpcClient(argv))
+        provider = cls(StdioJsonRpcClient(argv, env=_environment()))
         info = await provider._rpc.request("describe")
         if info.get("protocol") != PROTOCOL_VERSION:
             raise PluginError(f"unsupported plugin protocol {info.get('protocol')!r}")
@@ -156,6 +156,18 @@ class ExternalSandboxProvider:
     async def list(self, *, labels: Mapping[str, str]) -> list[Sandbox]:
         result = await self._rpc.request("sandbox.list", {"labels": dict(labels)})
         return [Sandbox.model_validate(s) for s in result]
+
+
+def _environment() -> dict[str, str]:
+    """This process's environment without our own secrets, and without the options of other
+    plugins. A plugin gets its options through `configure`."""
+    ours = ("ENCRYPTION_KEY", "SETUP_TOKEN")
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name not in ours
+        and (not name.startswith("PLUGIN_") or name.startswith("PLUGIN_SANDBOX_"))
+    }
 
 
 def _railway_plugin_argv() -> list[str]:

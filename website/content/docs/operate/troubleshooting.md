@@ -18,6 +18,8 @@ The report of a pull request has a list of **What I did**, with times.
 
 **"That token isn't right."** Without `SETUP_TOKEN`, each start makes a new link. Take the last one from the log.
 
+**"Too many wrong tokens."** After 30 wrong tokens in a minute, nobody can sign in for the rest of that minute. People who are signed in already stay so. If you didn't do this yourself, someone is guessing: look at the log.
+
 **The link starts with `http://localhost`, or the address is wrong.** The service started before it had an address. Give it one in Railway, under **Settings** → **Networking**, with port 8000. Then redeploy it.
 
 ## Nothing happens on a pull request

@@ -121,6 +121,15 @@ def test_sign_in_must_start_in_the_same_browser(client, report) -> None:
     assert client.get("/auth/callback", params={"state": "", "code": "ann"}).status_code == 400
 
 
+def test_the_way_back_stays_on_this_site(client, report) -> None:
+    left = client.get(f"{report}/sign-in")
+    [state] = parse_qs(urlsplit(left.headers["location"]).query)["state"]
+    verifier = client.cookies["reader_sign_in"].split(".")[1]
+    client.cookies.set("reader_sign_in", f"{state}.{verifier}./evil.test/x")
+    back = client.get("/auth/callback", params={"code": "ann", "state": state})
+    assert back.status_code == 303 and back.headers["location"] == "/"
+
+
 def test_setup_token_opens_reports_too(client, report) -> None:
     client.post("/login", data={"token": "t"})
     assert client.get(report).status_code == 200

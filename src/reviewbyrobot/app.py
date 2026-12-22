@@ -49,6 +49,7 @@ from reviewbyrobot.web.setup import SetupWizard
 
 log = logging.getLogger(__name__)
 CONFLICT_DELAY_S = 15  # right after a push, a forge may still give the old answer
+MAX_WEBHOOK_BYTES = 25 * 1024 * 1024  # the most that GitHub sends
 _event = TypeAdapter(ForgeEvent)
 
 
@@ -276,8 +277,14 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         forge = request.app.state.plugins.forge
         if forge_name != forge.name:
             raise HTTPException(404, f"no active forge named {forge_name!r}")
+        # Anyone can post here, and the signature can only be checked once the body is read.
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_WEBHOOK_BYTES:
+                raise HTTPException(413, "webhook too large")
         try:
-            events = await forge.parse_webhook(dict(request.headers), await request.body())
+            events = await forge.parse_webhook(dict(request.headers), body)
         except WebhookRejected as exc:
             raise HTTPException(401, str(exc)) from exc
 

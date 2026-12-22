@@ -48,6 +48,22 @@ async def test_load_all() -> None:
         await plugins.aclose()
 
 
+def test_an_external_plugin_does_not_get_our_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    from reviewbyrobot.plugins.external import _environment
+
+    for name in (
+        "ENCRYPTION_KEY",
+        "SETUP_TOKEN",
+        "PLUGIN_FORGE_PRIVATE_KEY",
+        "PLUGIN_AGENT_API_KEY",
+    ):
+        monkeypatch.setenv(name, "secret")
+    monkeypatch.setenv("PLUGIN_SANDBOX_REGION", "somewhere")
+    env = _environment()
+    assert "secret" not in env.values()
+    assert env["PLUGIN_SANDBOX_REGION"] == "somewhere" and "PATH" in env
+
+
 @needs_node
 async def test_exec_plugin(tmp_path: Path) -> None:
     sandbox = await load(

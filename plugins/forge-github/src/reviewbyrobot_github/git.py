@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import os
+import re
 import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -20,6 +21,21 @@ from reviewbyrobot.domain import Merge, Patch
 from reviewbyrobot.plugins import HeadMoved, PluginError, UnsupportedOperation
 
 TIMEOUT_S = 300
+_COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def _commit(value: str) -> str:
+    """A commit's full id. Some of these come out of a sandbox, and git would read anything that
+    starts with a dash as an option."""
+    if not _COMMIT.fullmatch(value):
+        raise PluginError(f"not a commit id: {value[:80]!r}")
+    return value
+
+
+def _branch(name: str) -> str:
+    if not name or name.startswith("-") or ".." in name or re.search(r"[\x00-\x20~^:?*\[\\]", name):
+        raise PluginError(f"not a branch name: {name[:80]!r}")
+    return name
 
 
 @dataclass(frozen=True)
@@ -87,6 +103,7 @@ def _environment(home: Path, url: str, token: str | None, author: Identity) -> d
 async def _clone(
     url: str, token: str | None, branch: str, expected_head: str, author: Identity
 ) -> AsyncIterator[_Git]:
+    _commit(expected_head), _branch(branch)
     with tempfile.TemporaryDirectory(prefix="reviewbyrobot-push-") as tmp:
         home = Path(tmp)
         repo = home / "repo.git"
@@ -136,6 +153,8 @@ async def push_patches(
     Returns the new commits."""
     if not patches:
         raise PluginError("nothing to push")
+    if new_branch is not None:
+        _branch(new_branch)
     async with _clone(url, token, branch, expected_head, author) as git:
         commits = [expected_head]
         await git("read-tree", expected_head)
@@ -162,6 +181,7 @@ async def push_merge(
     author: Identity,
 ) -> str:
     """Push a merge commit of `expected_head` and the base commit. Returns it."""
+    _commit(merge.base_sha)
     async with _clone(url, token, branch, expected_head, author) as git:
         await _fetch(git, merge.base_sha)
         await git("read-tree", merge.base_sha)

@@ -190,6 +190,23 @@ async def test_hostile_patches_stay_inside_the_repository(
     assert git(origin.bare, "rev-parse", "feature") == origin.head
 
 
+async def test_what_a_sandbox_says_is_never_an_option_of_git(
+    forge: GitHubForge, origin: Origin, pr: PullRequest, tmp_path: Path
+) -> None:
+    made = tmp_path / "made"
+    for base in (f"--upload-pack=touch {made}", "--output=x", "main", origin.head[:12], ""):
+        with pytest.raises(PluginError, match="not a commit id"):
+            await forge.push_merge(pr, Merge(message="m", base_sha=base, diff=""))
+    origin.commit("fix", {"app.py": "ONE\ntwo\n"})
+    for branch in ("--mirror", "a..b", "a b", "a:b", ""):
+        moved = pr.model_copy(update={"head_branch": branch})
+        with pytest.raises(PluginError, match="not a branch name"):
+            await forge.push(moved, origin.patches())
+    with pytest.raises(PluginError, match="not a commit id"):
+        await forge.push(pr.model_copy(update={"head_sha": "-q"}), origin.patches())
+    assert not made.exists() and git(origin.bare, "rev-parse", "feature") == origin.head
+
+
 def test_token_is_not_on_the_command_line(tmp_path: Path) -> None:
     author = Identity("n", "e")
     env = _environment(tmp_path, "https://github.com/acme/app.git", "ghs_secret", author)

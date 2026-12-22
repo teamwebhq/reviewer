@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -215,5 +216,9 @@ async def check_out(plugins: Plugins, sandbox: Sandbox, pr: PullRequest) -> tupl
         env=git_auth(credentials),
         timeout_s=CLONE_TIMEOUT_S,
     )
-    base_tip, merge_base = result.stdout.split()
+    # They go into later commands, and into git next to the reviewer when it pushes a merge.
+    found = result.stdout.split()
+    if len(found) != 2 or not all(re.fullmatch(r"[0-9a-f]{40,64}", commit) for commit in found):
+        raise CommandFailed(f"checking out gave no two commits: {result.stdout[-200:]!r}")
+    base_tip, merge_base = found
     return base_tip, merge_base

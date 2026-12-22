@@ -45,6 +45,26 @@ async def review_once(owner: str, name: str, number: int) -> None:
         await engine.dispose()
 
 
+_SECRET = re.compile(r"(?<=[?&])(token|code|state)=[^&\s\"]*")
+_PASS = re.compile(r"/agent/[^/?\s]+\.md")
+
+
+class HideSecrets(logging.Filter):
+    """Keeps what signs someone in out of the access log, which has every address that was asked
+    for: the token of a sign-in link, the codes that a forge sends back, and the address that
+    lets a coding agent read a report."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                _PASS.sub("/agent/[hidden].md", _SECRET.sub(r"\1=[hidden]", arg))
+                if isinstance(arg, str)
+                else arg
+                for arg in record.args
+            )
+        return True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="reviewbyrobot")
     parser.add_argument("--host", default="0.0.0.0")
@@ -62,6 +82,7 @@ def main() -> None:
 
     import uvicorn
 
+    logging.getLogger("uvicorn.access").addFilter(HideSecrets())
     uvicorn.run(create_app(), host=args.host, port=args.port)
 
 

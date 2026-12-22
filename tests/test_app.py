@@ -77,5 +77,12 @@ def test_unsigned_webhook_rejected(client: TestClient, forge: FakeForge) -> None
     assert post_event(client, forge, [EVENT], sign=False).status_code == 401
 
 
+def test_a_webhook_that_is_too_large_is_refused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("reviewbyrobot.app.MAX_WEBHOOK_BYTES", 10)
+    assert client.post("/webhooks/fake", content=b"x" * 11).status_code == 413
+
+
 def test_unknown_forge_404(client: TestClient) -> None:
     assert client.post("/webhooks/gitlab", content=b"[]").status_code == 404
