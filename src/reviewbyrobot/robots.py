@@ -7,17 +7,17 @@ import random
 # The pictures are in web/static/robots: an SVG to show, and a PNG to upload.
 ROBOTS = {
     "dome": "Dome",
-    "tin": "Tin",
-    "visor": "Visor",
-    "orb": "Orb",
-    "telly": "Telly",
-    "lamp": "Lamp",
-    "owl": "Owl",
-    "pixel": "Pixel",
-    "blueprint": "Blueprint",
-    "boiler": "Boiler",
-    "cat": "Cat",
-    "facet": "Facet",
+    "scout": "Scout",
+    "wheel": "Wheel",
+    "sentry": "Sentry",
+    "loader": "Loader",
+    "trio": "Trio",
+    "butler": "Butler",
+    "tripod": "Tripod",
+    "tracks": "Tracks",
+    "block": "Block",
+    "hover": "Hover",
+    "barrel": "Barrel",
 }
 
 KINDS = (

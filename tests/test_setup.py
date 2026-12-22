@@ -159,8 +159,8 @@ async def test_redirect_flow_checks_state(settings: Settings) -> None:
         done = client.get(f"{STEP}/callback?code=granted&state={state}")
         assert done.status_code == 200
         assert "&lt;b&gt;hi" in done.text
-        assert "https://forge.test/logo" in done.text and "/static/robots/owl.png" in done.text
-        assert client.get("/static/robots/owl.png").headers["content-type"] == "image/png"
+        assert "https://forge.test/logo" in done.text and "/static/robots/dome.png" in done.text
+        assert client.get("/static/robots/dome.png").headers["content-type"] == "image/png"
         assert plugins.forge.webhook_secret == b"granted"  # type: ignore[attr-defined]
         again = client.get(f"{STEP}/callback?code=granted&state={state}")
         assert again.status_code == 400

@@ -38,7 +38,7 @@ Follow **Next step** to GitHub, and choose the repositories it may use. You can 
 
 This is optional. Pick one of the twelve robots to download its picture. Then follow the link to the App's settings, and upload it under **Display information**. GitHub has no way for the reviewer to do this for you.
 
-{{< pic name="faces" alt="Twelve pictures of robots to choose from, from a wind-up tin toy to a pixel drawing" >}}
+{{< pic name="faces" alt="Twelve pictures of robots to choose from, on wheels, on tracks, on three legs and hovering" >}}
 
 {{% /steps %}}
 
