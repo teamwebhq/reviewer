@@ -257,7 +257,7 @@ projections:
       render: table
 ```
 
-**Onboarding without hand-writing this:** `/reviewer init`, or a button in the web view. Claude inspects the repo, drafts a `.reviewer.yml` (suggesting packs it recognises), and opens a PR with it. That PR is itself a test: the reviewer runs setup and start against it and reports what worked.
+**Onboarding without hand-writing this (built):** `/reviewer init`, or a button on the repository's page. Claude inspects the repo, drafts a `.reviewer.yml` and tries it. The core then runs the draft on a fresh sandbox, sends failures back up to twice, and opens a PR only if the app starts, saying what worked. Suggesting packs comes with the packs.
 
 ## Environment lifecycle and caching
 

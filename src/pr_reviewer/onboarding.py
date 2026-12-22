@@ -64,6 +64,10 @@ preview:
   screenshots:
     login: {{ url: /login, fill: {{ "[name=user]": "demo" }}, submit: "button" }}
     routes: ["/", "/settings"]
+
+projections:
+  sql-schema: {{ engine: mysql, command: docker compose exec -T db mariadb -N -B -uapp -papp app }}
+  flask-routes: {{ command: docker compose run --rm -T web flask routes }}
 ```
 
 How it is used:
@@ -82,6 +86,10 @@ How it is used:
 - `routes` are up to 8 pages that show most of the app, the same on every visit. `fill` maps CSS
   selectors to what to type. Only use an account that the repository itself creates for
   development or tests. If the app has no such data, leave the login out.
+- `projections` show what a pull request changes in the structure of the app, and run while it is
+  up. `sql-schema` is for MySQL, MariaDB (engine `mysql`) and PostgreSQL (engine `postgres`): its
+  command reads SQL from stdin and prints rows with tabs between the columns and nothing else, for
+  PostgreSQL `psql -At -F "$(printf '\\t')"`. `flask-routes` is only for Flask. Add those that fit.
 - The commands get the app's variables as environment variables. Never write a secret into the
   file. In `fill`, `"$NAME"` stands for the value of a variable.
 

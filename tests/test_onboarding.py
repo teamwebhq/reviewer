@@ -6,6 +6,7 @@ import pr_reviewer.onboarding as onboarding
 from pr_reviewer.domain import AgentResult, Permission
 from pr_reviewer.environment import Environments
 from pr_reviewer.onboarding import TRIES, Onboarding
+from pr_reviewer.repo_config import parse
 from pr_reviewer.screenshots import Shot
 from pr_reviewer.workspace import execute
 from tests.conftest import REF, REPO, LocalForge
@@ -35,6 +36,11 @@ def drafts(agent: WorkingAgent, monkeypatch: pytest.MonkeyPatch) -> list[str | N
 
     monkeypatch.setattr(agent, "run", run)
     return files
+
+
+def test_the_example_is_valid() -> None:
+    config = parse(onboarding.PROMPT.split("```yaml\n")[1].split("```")[0])
+    assert config.app and config.projections.flask_routes
 
 
 async def ask(app: App, forge: LocalForge) -> dict:

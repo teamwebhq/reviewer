@@ -9,7 +9,7 @@ A self-hosted pull request reviewer driven by a coding agent. Everything platfor
 
 v1 targets GitHub, Railway Sandboxes and Claude Code. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
-**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end, with settings per repository in a web UI. It deploys to Railway. Replies work too: it answers, dismisses or fixes. It can fix what it is sure about without being asked, and resolve merge conflicts. It can run the app under review, to test fixes and to show what changes on its pages. Secrets for that app and previews to click around in come next.
+**Status:** early. The core skeleton and plugin system exist. The Railway sandbox backend works and passes the conformance suite on real sandboxes. The GitHub plugin and the setup wizard work, and the plugin passes its suite on real GitHub. The Claude plugin runs Claude Code in a sandbox. Reviews work end to end, with settings per repository in a web UI. It deploys to Railway. Replies work too: it answers, dismisses or fixes. It can fix what it is sure about without being asked, and resolve merge conflicts. It can run the app under review, to test fixes and to show what changes on its pages. `/reviewer init` writes the file that says how that app runs. Previews to click around in come next.
 
 ## Layout
 
