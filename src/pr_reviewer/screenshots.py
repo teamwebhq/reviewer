@@ -43,9 +43,13 @@ async def prepare_browser(space: Workspace, config: RepoConfig, pictures: str) -
     """Put a browser and our scripts in the sandbox. Pictures go to that folder by default."""
     assert config.preview
     login = config.preview.screenshots.login
+    fill = {
+        field: space.variables.get(value.removeprefix("$"), value) if value[:1] == "$" else value
+        for field, value in (login.fill if login else {}).items()
+    }
     app = {
         "base": f"http://localhost:{config.preview.port}",
-        "login": login.model_dump() if login else None,
+        "login": login.model_dump() | {"fill": fill} if login else None,
         "pictures": f"../{pictures}",
     }
     await install_browser(space)

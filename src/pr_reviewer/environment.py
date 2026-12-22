@@ -22,11 +22,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pr_reviewer.db.models import EnvironmentRow, utcnow
 from pr_reviewer.domain import PullRequest, PullRequestRef, RepoRef, Resources, SnapshotRef
 from pr_reviewer.jobs import JobQueue
+from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.capabilities import Capability
 from pr_reviewer.plugins.interfaces import PluginError
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.repo_config import FILE, Environment, InvalidConfig, RepoConfig, cache_key, parse
 from pr_reviewer.screenshots import install_browser
+from pr_reviewer.variables import Variables, env_file, shell_file
 from pr_reviewer.workspace import (
     WORKDIR,
     CommandFailed,
@@ -44,6 +46,7 @@ TEST_TIMEOUT_S = 1800
 RETRY_FAILED_BUILD = timedelta(hours=1)
 OUTPUT_TAIL = 3000
 JOB = "environment"
+VARIABLES = "app.env"  # next to the checkout, for the agent
 
 # One build at a time per repository. There is one replica, so this needs no database.
 _building: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -85,8 +88,28 @@ class App:
                 return command
         return None
 
+    async def _write_env_file(self) -> str | None:
+        """Put the variables where the app expects them, and keep that file out of commits.
+        Returns what is wrong, if anything."""
+        path = self.env.env_file if self.env else None
+        if not path or not self.space.variables:
+            return None
+        line = shlex.quote(f"/{path}")
+        code, _ = await self.space.attempt(
+            f"if git ls-files --error-unmatch -- {path} >/dev/null 2>&1; then exit 1; fi; "
+            f"grep -qxF {line} .git/info/exclude || echo {line} >>.git/info/exclude"
+        )
+        if code != 0:
+            return f"`{path}` is a file of the repository, so it can't hold the variables"
+        content = env_file(self.space.variables).encode()
+        await self.space.write_file(f"{WORKDIR}/{path}", content)
+        return None
+
     async def set_up(self) -> bool:
         assert self.env
+        if problem := await self._write_env_file():
+            self.fail_setup(problem, "")
+            return False
         if failed := await self.run(self.env.setup, SETUP_TIMEOUT_S):
             self.fail_setup(f"`{failed}` failed during setup", self.output)
         return not failed
@@ -102,6 +125,8 @@ class App:
         if env is None or self.set_up_failed:
             return False
         self.problem = ""
+        if problem := await self._write_env_file():  # setup may have made it from an example
+            return self._broken(problem, "")
         if failed := await self.run(env.start, START_TIMEOUT_S):
             return self._broken(f"`{failed}` failed", self.output)
         if env.ready:
@@ -179,6 +204,12 @@ class App:
             text += f"\n<output>\n{self.output}\n</output>\n" if self.output else ""
         if env.test:
             text += f"\nRun the tests with `{env.test}`.\n"
+        if self.space.variables:
+            text += (
+                f"\nThe app's variables ({', '.join(self.space.variables)}) are in "
+                f"`../{VARIABLES}`. Load them with `. ../{VARIABLES}` in the same command that "
+                "needs them. Never print their values or put them in a file or in your answer.\n"
+            )
         return text + "\n"
 
 
@@ -191,8 +222,14 @@ class _Ready:
 class Environments:
     """Opens workspaces for pull requests, with the app set up if the repository has one."""
 
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        plugins: Plugins,
+        saved: PluginSettings | None = None,
+    ) -> None:
         self._sessions = sessions
+        self._variables = Variables(saved)
         self._plugins = plugins
         self._queue = JobQueue(sessions)  # only to add to it
 
@@ -231,7 +268,7 @@ class Environments:
             try:
                 app.config = await self._read(app.space, app.space.base_tip)
                 if app.env and app.env.setup:
-                    key = await self._key(app.space, app.env)
+                    key = await self._key(app.space, app.env, pr.ref.repo)
                     if not self._current(await self.row(pr.ref.repo), key, app.env):
                         await self._resize(app, pr, app.env.resources)
                         await self._build(app, pr, key)
@@ -264,14 +301,18 @@ class Environments:
         )
 
     async def _boot(self, pr: PullRequest, ready: _Ready | None, resources: Resources) -> Workspace:
+        variables = await self._variables.of(pr.ref.repo)
         sandbox = await boot(self._plugins, pr, resources, ready.snapshot if ready else None)
         try:
             base_tip, merge_base = await check_out(self._plugins, sandbox, pr)
             await install_agent(self._plugins, sandbox)
+            if variables or ready:  # a snapshot has those of its time
+                content = shell_file(variables).encode()
+                await self._plugins.sandbox.write_file(sandbox, VARIABLES, content)
         except BaseException:
             await destroy(self._plugins, sandbox)
             raise
-        return Workspace(self._plugins, sandbox, base_tip, merge_base)
+        return Workspace(self._plugins, sandbox, base_tip, merge_base, variables)
 
     async def _boot_latest(self, pr: PullRequest) -> tuple[Workspace, bool]:
         """A workspace, and whether it starts from a snapshot."""
@@ -293,9 +334,9 @@ class Environments:
         )
         return parse(shown.stdout)
 
-    async def _key(self, space: Workspace, env: Environment) -> str:
+    async def _key(self, space: Workspace, env: Environment, repo: RepoRef) -> str:
         tree = await space.execute(f"cd {WORKDIR} && git ls-tree -r {space.base_tip}")
-        return cache_key(env, tree.stdout)
+        return cache_key(env, tree.stdout, await self._variables.version(repo))
 
     @asynccontextmanager
     async def open(self, pr: PullRequest) -> AsyncIterator[App]:
@@ -339,7 +380,7 @@ class Environments:
         """Make sure that the workspace starts from a snapshot of the base branch's app."""
         repo = pr.ref.repo
         assert base.app
-        key = await self._key(app.space, base.app)
+        key = await self._key(app.space, base.app, repo)
         if prepared:
             row = await self.row(repo)
             if not self._current(row, key, base.app) and not self._failed_lately(row, key):

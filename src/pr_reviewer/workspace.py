@@ -6,7 +6,7 @@ import base64
 import logging
 import shlex
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pr_reviewer.domain import (
     AgentResult,
@@ -20,6 +20,7 @@ from pr_reviewer.domain import (
 )
 from pr_reviewer.plugins.interfaces import PluginError, SandboxProvider
 from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.variables import added_values, redact
 
 log = logging.getLogger(__name__)
 WORKDIR = "repo"
@@ -80,25 +81,58 @@ class Workspace:
     sandbox: Sandbox
     base_tip: str  # the newest commit of the base branch
     merge_base: str  # the last commit that the pull request has in common with it
+    # For the repository's own commands. Their values don't leave the workspace.
+    variables: Mapping[str, str] = field(default_factory=dict)
 
     async def run_agent(self, task: AgentTask) -> AgentResult:
-        return await self.plugins.agent.run(self.plugins.sandbox, self.sandbox, task)
+        result = await self.plugins.agent.run(self.plugins.sandbox, self.sandbox, task)
+        if not self.variables:
+            return result
+        return AgentResult.model_validate(redact(result.model_dump(), self.variables))
 
     async def execute(self, command: str) -> ExecResult:
         return await execute(self.plugins.sandbox, self.sandbox, command)
+
+    async def execute_own(self, command: str) -> str:
+        """Run one of the repository's own commands in the checkout, insist that it succeeds, and
+        return what it prints."""
+        try:
+            done = await execute(
+                self.plugins.sandbox,
+                self.sandbox,
+                f"cd {WORKDIR} && {command}",
+                env=self.variables,
+            )
+        except CommandFailed as exc:
+            raise CommandFailed(redact(str(exc), self.variables)) from None
+        return str(redact(done.stdout, self.variables))
 
     async def attempt(self, command: str, *, timeout_s: int = 600) -> tuple[int, str]:
         """Run one of the repository's own commands in the checkout. Returns its exit code and
         output."""
         output, code = "", -1
         async for event in self.plugins.sandbox.exec(
-            self.sandbox, command, cwd=WORKDIR, timeout_s=timeout_s
+            self.sandbox, command, cwd=WORKDIR, env=self.variables, timeout_s=timeout_s
         ):
             if event.kind == "exit":
                 code = event.exit_code if event.exit_code is not None else -1
             else:
                 output += event.data
-        return code, output
+        return code, redact(output, self.variables)
+
+    async def leaks(self, diff: str, commit: str) -> str | None:
+        """The name of a variable whose value a diff adds to the repository. One that a commit
+        has already, such as the name of a host, is no secret."""
+        for name, part in added_values(diff, self.variables):
+            known = await execute(
+                self.plugins.sandbox,
+                self.sandbox,
+                f'cd {WORKDIR} && if git grep -qF -e "$VALUE" {commit}; then echo known; fi',
+                env={"VALUE": part},
+            )
+            if not known.stdout.strip():
+                return name
+        return None
 
     async def read_file(self, path: str) -> bytes:
         return await self.plugins.sandbox.read_file(self.sandbox, path)

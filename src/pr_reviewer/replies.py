@@ -18,6 +18,7 @@ from pr_reviewer.environment import Environments
 from pr_reviewer.events import CommentReplied
 from pr_reviewer.findings import Findings
 from pr_reviewer.fixes import ATTEMPTS, app_note, cannot_push, conversation, make_fix, run_task
+from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.reports import Reports
@@ -104,9 +105,14 @@ Do what this reply by {event.author} asks. The rest of the thread is background:
 
 
 class Replier:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        plugins: Plugins,
+        saved: PluginSettings | None = None,
+    ) -> None:
         self._plugins = plugins
-        self._environments = Environments(sessions, plugins)
+        self._environments = Environments(sessions, plugins, saved)
         self._findings = Findings(sessions)
         self._reports = Reports(sessions)
         self._settings = ReviewSettingsStore(sessions)

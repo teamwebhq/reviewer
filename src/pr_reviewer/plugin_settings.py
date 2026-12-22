@@ -1,10 +1,12 @@
-"""Plugin options collected by the setup wizard, encrypted at rest."""
+"""Values that people enter in the web view, encrypted at rest: options of plugins, and variables
+of the apps under review."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 from collections.abc import Mapping
+from datetime import datetime
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select
@@ -42,6 +44,15 @@ class PluginSettings:
                 raise SettingsError(
                     f"can't decrypt the saved {kind} settings: ENCRYPTION_KEY has changed"
                 ) from None
+
+    async def saved(self, kind: str, plugin: str) -> dict[str, datetime]:
+        """The names, and when each was saved."""
+        async with self._sessions() as session:
+            query = select(PluginSetting.name, PluginSetting.updated_at).where(
+                PluginSetting.kind == kind, PluginSetting.plugin == plugin
+            )
+            rows = await session.execute(query.order_by(PluginSetting.name))
+            return {name: at for name, at in rows}
 
     async def remove(self, kind: str, plugin: str, name: str) -> None:
         async with self._sessions.begin() as session:

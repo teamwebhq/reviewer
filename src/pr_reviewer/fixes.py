@@ -21,6 +21,7 @@ from pr_reviewer.domain import (
 )
 from pr_reviewer.environment import App, Environments
 from pr_reviewer.findings import OPEN, Findings
+from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.reports import Reports
@@ -175,6 +176,8 @@ async def make_fix(
             mbox = (await space.read_file("patch")).decode(errors="surrogateescape")
             if not mbox:
                 raise AgentFailed("the agent says it fixed the problem, but it changed nothing")
+            if name := await space.leaks(mbox, parent):
+                raise AgentFailed(f"the change contains the value of {name}")
             if tests:
                 output_of_tests = await app.tests_broken_since(parent)
                 if output_of_tests is not None:
@@ -224,9 +227,14 @@ class Fixer:
     """Fixes several findings at once: those it is sure about after a review, or all of them
     when somebody asks."""
 
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        plugins: Plugins,
+        saved: PluginSettings | None = None,
+    ) -> None:
         self._plugins = plugins
-        self._environments = Environments(sessions, plugins)
+        self._environments = Environments(sessions, plugins, saved)
         self._findings = Findings(sessions)
         self._reports = Reports(sessions)
         self._settings = ReviewSettingsStore(sessions)

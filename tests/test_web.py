@@ -83,6 +83,19 @@ async def test_state_of_the_app(client: TestClient, settings: Settings, plugins:
     await engine.dispose()
 
 
+def test_variables_are_saved_but_not_shown(client: TestClient) -> None:
+    text = "KEY=hunter22hunter22\nPORT=3306"
+    client.post(URL, data={"add_variables": "1", "variables": text})
+    page = client.get(URL).text
+    assert "<code>KEY</code>" in page and "<code>PORT</code>" in page and "hunter22" not in page
+    client.post(URL, data={"remove_variable": "KEY"})
+    page = client.get(URL).text
+    assert "<code>KEY</code>" not in page and "<code>PORT</code>" in page
+    wrong = client.post(URL, data={"add_variables": "1", "variables": "hunter22hunter22"})
+    assert wrong.status_code == 400
+    assert "Line 1" in wrong.text and "hunter22" not in wrong.text
+
+
 async def test_screenshots_need_no_sign_in(client: TestClient, plugins: Plugins) -> None:
     await plugins.store.put(f"screenshots/{'a' * 32}.png", b"png", "image/png")
     client.cookies.clear()

@@ -141,9 +141,9 @@ SELECT tablename, 'index ' || indexname, regexp_replace(indexdef, '^.* USING ', 
 
 async def _tables(space: Workspace, engine: str, command: str) -> list[Entity]:
     await space.write_file("schema.sql", _COLUMNS[engine].encode())
-    done = await space.execute(f"cd {WORKDIR} && {command} <../schema.sql")
+    printed = await space.execute_own(f"{command} <../schema.sql")
     tables: dict[str, dict[str, str]] = {}
-    for line in done.stdout.splitlines():
+    for line in printed.splitlines():
         parts = line.split("\t")
         if len(parts) == 3:
             tables.setdefault(parts[0], {})[parts[1]] = parts[2]
@@ -178,15 +178,13 @@ async def _runtime(app: App) -> Structure:
     if routes := wanted.flask_routes:
 
         async def read_routes() -> list[Entity]:
-            done = await space.execute(f"cd {WORKDIR} && {routes.command}")
-            return flask_routes(done.stdout)
+            return flask_routes(await space.execute_own(routes.command))
 
         jobs["Routes"] = read_routes
     for custom in wanted.custom:
 
         async def read_custom(command: str = custom.command) -> list[Entity]:
-            done = await space.execute(f"cd {WORKDIR} && {command}")
-            return Snapshot.model_validate_json(done.stdout).entities
+            return Snapshot.model_validate_json(await space.execute_own(command)).entities
 
         jobs[custom.name] = read_custom
     result: Structure = {}

@@ -211,20 +211,20 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         review_settings = ReviewSettingsStore(sessions)
         app.include_router(auth.router())
         app.include_router(SetupWizard(settings, store, loaded, auth).router())
-        app.include_router(SettingsPages(sessions, loaded, review_settings, auth).router())
+        app.include_router(SettingsPages(sessions, loaded, review_settings, auth, store).router())
         app.include_router(ReportPage(sessions).router())
         auth.announce()
         queue = JobQueue(sessions, concurrency=settings.worker_concurrency)
         register_handlers(
             queue,
             loaded,
-            Reviewer(sessions, loaded, settings.public_url),
-            Replier(sessions, loaded),
-            Fixer(sessions, loaded),
-            Resolver(sessions, loaded),
+            Reviewer(sessions, loaded, settings.public_url, store),
+            Replier(sessions, loaded, store),
+            Fixer(sessions, loaded, store),
+            Resolver(sessions, loaded, store),
             review_settings,
-            Environments(sessions, loaded),
-            Explainer(sessions, loaded),
+            Environments(sessions, loaded, store),
+            Explainer(sessions, loaded, store),
         )
         app.state.settings = settings
         app.state.sessions = sessions

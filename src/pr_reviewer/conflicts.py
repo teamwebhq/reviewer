@@ -12,6 +12,7 @@ from pr_reviewer.domain import AgentTaskKind, Merge, Mergeability, PullRequest, 
 from pr_reviewer.environment import Environments
 from pr_reviewer.findings import Findings
 from pr_reviewer.fixes import ATTEMPTS, AgentFailed, cannot_push, run_task
+from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.reports import Reports
@@ -58,9 +59,14 @@ the author, don't guess: say that it isn't resolved, and what has to be decided.
 
 
 class Resolver:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        plugins: Plugins,
+        saved: PluginSettings | None = None,
+    ) -> None:
         self._plugins = plugins
-        self._environments = Environments(sessions, plugins)
+        self._environments = Environments(sessions, plugins, saved)
         self._findings = Findings(sessions)
         self._reports = Reports(sessions)
         self._settings = ReviewSettingsStore(sessions)
@@ -149,6 +155,8 @@ class Resolver:
                 f"git diff --cached --binary --full-index --no-ext-diff {base} >../merge.diff"
             )
             diff = (await space.read_file("merge.diff")).decode(errors="surrogateescape")
+            if name := await space.leaks(diff, pr.head_sha):
+                raise AgentFailed(f"the merge contains the value of {name}")
             if app.env and app.env.test:
                 output_of_tests = await app.tests_broken_since(pr.head_sha)
                 if output_of_tests is not None:

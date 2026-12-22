@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator
 
 from pr_reviewer.domain import Resources
 
@@ -50,6 +50,7 @@ class Ready(_Section):
 
 class Environment(_Section):
     compose: str | None = None
+    env_file: str | None = None  # where the app expects its variables
     setup: Commands = []  # slow and the same for every pull request, so its result is kept
     cache: Cache = Cache()
     before_snapshot: Commands = []
@@ -57,6 +58,13 @@ class Environment(_Section):
     ready: Ready | None = None
     test: str | None = None
     resources: Resources = Resources()
+
+    @field_validator("env_file")
+    @classmethod
+    def _inside(cls, path: str | None) -> str | None:
+        if path and (not re.fullmatch(r"[\w.-]+(/[\w.-]+)*", path) or ".." in path.split("/")):
+            raise ValueError("expected a path in the repository, such as .env")
+        return path
 
 
 class Login(_Section):
@@ -127,9 +135,10 @@ def parse(text: str) -> RepoConfig:
         raise InvalidConfig(str(exc)) from exc
 
 
-def cache_key(env: Environment, tree: str) -> str:
-    """Identifies what a snapshot is made from. `tree` is the output of `git ls-tree -r`."""
-    digest = hashlib.sha256(repr((env.setup, env.before_snapshot)).encode())
+def cache_key(env: Environment, tree: str, variables: str = "") -> str:
+    """Identifies what a snapshot is made from. `tree` is the output of `git ls-tree -r`, and
+    `variables` changes when those do."""
+    digest = hashlib.sha256(repr((env.setup, env.before_snapshot)).encode() + variables.encode())
     for line in tree.splitlines():
         about, _, path = line.partition("\t")
         if any(PurePosixPath(path).full_match(pattern) for pattern in env.cache.key_files):

@@ -98,6 +98,7 @@ Add a `.reviewer.yml` to the repository, and the reviewer starts the app for eac
 ```yaml
 environment:
   compose: docker-compose.yml     # optional: adds its logs when the app doesn't start
+  env_file: .env                  # optional: write the app's variables here too
   setup:                          # slow, and the same for every pull request
     - docker compose build
     - docker compose up -d --wait db
@@ -130,6 +131,14 @@ Everything is optional. Commands run in the root of the checkout, in a sandbox w
 GitHub has to fetch the pictures, so they need `PUBLIC_URL`, and anyone who has a picture's address can open it. The addresses are random. They are kept in the `artifacts` folder next to the database, and aren't deleted yet.
 
 A repository's page in the web UI shows whether setup worked, and lets you have it run again.
+
+### Variables and secrets
+
+Set what your app needs, such as keys for test accounts, on the repository's page under **Variables**. You can paste a `.env` file. They are encrypted with `ENCRYPTION_KEY`, and the web UI never shows a value again.
+
+Every command in `.reviewer.yml` gets them as environment variables. If the app reads a file instead, name it as `env_file`: it is written before `setup` and again before `start`, and stays out of commits. To sign in for screenshots, use a name as the value: `fill: { "[name=password]": "$DEMO_PASSWORD" }`. Changing a variable makes a new snapshot.
+
+**Only use test credentials.** The agent can read them, so can the code of a pull request, and they are part of the snapshot. Values of 8 characters or more are replaced by their names in comments, logs, reports and what the agent says, and a fix that would commit one isn't pushed. That catches accidents, not intent, and it can't see into pictures.
 
 ### The report
 

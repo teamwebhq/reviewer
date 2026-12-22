@@ -78,19 +78,21 @@ def agent() -> WorkingAgent:
 class App:
     """The job handlers, with a queue that runs until it is empty."""
 
-    def __init__(self, sessions, plugins: Plugins) -> None:
+    def __init__(self, sessions, plugins: Plugins, saved=None) -> None:
         self.sessions = sessions
         self.queue = JobQueue(sessions)
         self.settings = ReviewSettingsStore(sessions)
         self.findings = Findings(sessions)
-        parts = [part(sessions, plugins) for part in (Reviewer, Replier, Fixer, Resolver)]
+        parts = [
+            part(sessions, plugins, saved=saved) for part in (Reviewer, Replier, Fixer, Resolver)
+        ]
         register_handlers(
             self.queue,
             plugins,
             *parts,
             self.settings,
-            Environments(sessions, plugins),
-            Explainer(sessions, plugins),
+            Environments(sessions, plugins, saved),
+            Explainer(sessions, plugins, saved),
         )  # type: ignore[arg-type]
 
     async def configure(self, **settings) -> None:

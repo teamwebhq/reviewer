@@ -25,6 +25,7 @@ from pr_reviewer.domain import (
 )
 from pr_reviewer.environment import Environments
 from pr_reviewer.findings import DISMISSED, OPEN, Findings
+from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import PluginError
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.reports import Reports
@@ -224,8 +225,9 @@ class Reviewer:
         sessions: async_sessionmaker[AsyncSession],
         plugins: Plugins,
         public_url: str | None = None,
+        saved: PluginSettings | None = None,
     ) -> None:
-        self._environments = Environments(sessions, plugins)
+        self._environments = Environments(sessions, plugins, saved)
         self._app_check = AppCheck(sessions, plugins, public_url)
         self._sessions = sessions
         self._plugins = plugins

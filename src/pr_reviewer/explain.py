@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pr_reviewer.domain import AgentTask, AgentTaskKind, PullRequest, PullRequestRef
 from pr_reviewer.environment import App, Environments
 from pr_reviewer.findings import OPEN, Findings
+from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import PluginError
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.projections import in_words
@@ -223,9 +224,14 @@ def numbered(files: list[dict[str, Any]]) -> str:
 
 
 class Explainer:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], plugins: Plugins) -> None:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        plugins: Plugins,
+        saved: PluginSettings | None = None,
+    ) -> None:
         self._plugins = plugins
-        self._environments = Environments(sessions, plugins)
+        self._environments = Environments(sessions, plugins, saved)
         self._reports = Reports(sessions)
         self._findings = Findings(sessions)
         self._settings = ReviewSettingsStore(sessions)

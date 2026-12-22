@@ -23,6 +23,7 @@
 {% if is_repo %}
 <a href="#skills">Skills</a>
 <a href="#app">Running the app</a>
+<a href="#variables">Variables</a>
 <a href="#learned">What it has learned</a>
 {% endif %}
 </nav>
@@ -163,6 +164,25 @@ every pull request, runs its tests before it pushes a fix, and shows what change
 {% endif %}
 </section>
 
+<section id="variables">
+<h2>Variables</h2>
+<p class="muted">What the app needs to run, such as keys for test accounts. They are stored encrypted, and
+the commands in <code>.reviewer.yml</code> get them as environment variables. Use test credentials only:
+the agent can read them, and so can the code of a pull request.</p>
+{% if variables %}
+<ul class="rows">
+{% for name, at in variables.items() %}
+<li><div><code>{{ name }}</code><small>Set {{ ago(at) }}</small></div>
+<button class="plain" form="repo-action" name="remove_variable" value="{{ name }}" aria-label="Remove {{ name }}">Remove</button></li>
+{% endfor %}
+</ul>
+{% endif %}
+<label for="new-variables">Add or replace</label>
+<textarea id="new-variables" form="repo-action" name="variables" rows="6" spellcheck="false" autocomplete="off" placeholder="STRIPE_KEY=sk_test_…"></textarea>
+<p class="muted">One <code>NAME=value</code> per line. You can paste a whole <code>.env</code> file. Values aren't shown again.</p>
+<button class="change" form="repo-action" name="add_variables" value="1">Save variables</button>
+</section>
+
 <section id="learned">
 <h2>What it has learned</h2>
 <p class="muted">When someone dismisses a comment and says why, later reviews of this repository take that
@@ -195,8 +215,9 @@ function show() {
     a.toggleAttribute("aria-current", a === current);
     document.querySelector(a.hash).hidden = a !== current;
   }
-  form.querySelector(".save").hidden = ["#learned", "#app"].includes(current.hash);
-  form.setAttribute("action", {{ action | tojson }} + current.hash);  // come back to it after saving
+  form.querySelector(".save").hidden = ["#learned", "#app", "#variables"].includes(current.hash);
+  for (const f of [form, document.getElementById("repo-action")])  // come back to it after saving
+    f?.setAttribute("action", {{ action | tojson }} + current.hash);
 }
 addEventListener("hashchange", () => { show(); scrollTo(0, 0); });
 show();

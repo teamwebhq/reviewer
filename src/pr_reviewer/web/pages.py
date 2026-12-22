@@ -19,6 +19,7 @@ from pr_reviewer.db.models import ReviewRow, utcnow
 from pr_reviewer.domain import RepoInfo, RepoRef
 from pr_reviewer.environment import Environments
 from pr_reviewer.findings import Findings
+from pr_reviewer.plugin_settings import PluginSettings, SettingsError
 from pr_reviewer.plugins.interfaces import Forge, PluginError
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.review_settings import (
@@ -35,6 +36,7 @@ from pr_reviewer.review_settings import (
     settings_from_form,
 )
 from pr_reviewer.skill_upload import MAX_UPLOAD_BYTES, read_skills
+from pr_reviewer.variables import InvalidVariables, Variables
 from pr_reviewer.web.auth import Auth
 from pr_reviewer.web.render import read_form, render
 
@@ -71,7 +73,9 @@ class SettingsPages:
         plugins: Plugins,
         store: ReviewSettingsStore,
         auth: Auth,
+        saved: PluginSettings,
     ) -> None:
+        self._variables = Variables(saved)
         self._sessions = sessions
         self._plugins = plugins
         self._store = store
@@ -186,6 +190,7 @@ class SettingsPages:
             is_repo=True,
             learned=await self._findings.lessons(repo),
             app=await self._environments.row(repo),
+            variables=await self._variables.saved(repo),
             ago=ago,
             saved="saved" in request.query_params,
             error=error,
@@ -227,6 +232,15 @@ class SettingsPages:
         if "build_again" in form:
             await self._environments.build_again(repo)
             return RedirectResponse(f"{self._repo_url(repo)}#app", 303)
+        if "remove_variable" in form:
+            await self._variables.remove(repo, form["remove_variable"][0])
+            return RedirectResponse(f"{self._repo_url(repo)}#variables", 303)
+        if "add_variables" in form:
+            try:
+                await self._variables.add(repo, form.get("variables", [""])[0])
+            except (InvalidVariables, SettingsError) as exc:
+                return await self._repo_page(repo, request, error=str(exc))
+            return RedirectResponse(f"{self._repo_url(repo)}#variables", 303)
         own: ReviewSettings | None = None
         try:
             own = settings_from_form(form, enabled="enabled" in form)
