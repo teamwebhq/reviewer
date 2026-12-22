@@ -123,7 +123,7 @@ preview:
 
 Everything is optional. Commands run in the root of the checkout, in a sandbox with Docker.
 
-- **`setup`** runs once, on the base branch, and its result is kept as a snapshot. The first pull request waits for that. When a key file changes or the snapshot gets old, a new one is made in the background. Stop databases in `before_snapshot`, so that their files are complete.
+- **`setup`** runs once, on the base branch, and its result is kept as a snapshot. The first pull request waits for that. When a key file changes or the snapshot gets old, a new one is made in the background. Stop databases in `before_snapshot`, so that their files are complete. If several Compose services share an image, let only one of them `build` it: Docker sometimes fails when it builds the same one twice at once.
 - **`start`** runs on the pull request's code. If the app doesn't start, the pull request gets a comment that says why, and whether it starts without the change. The agent can use the running app during a review.
 - **`test`** runs before a fix or a merge is pushed. If the tests fail and didn't before, nothing is pushed. It must test the code in the checkout, so if your image contains the code, build it (`--build`).
 - **`screenshots`** are taken with the pull request and without it. Pages that look different are shown side by side in a comment.
