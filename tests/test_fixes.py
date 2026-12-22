@@ -291,13 +291,28 @@ async def test_repairs_of_repairs_stop(landing: App, forge, agent) -> None:
     assert "automated fixer" not in prompts[-1]
 
 
-async def test_doubts_about_own_work_wait_for_a_person(landing: App, forge, agent) -> None:
-    reviewing(agent, [SUBTRACTS], [{**WORSE, "confidence": 70}])
+@pytest.mark.parametrize("real", [True, False])
+async def test_doubts_about_own_work_are_sorted_out(landing: App, forge, agent, real: bool) -> None:
+    reviewing(agent, [SUBTRACTS], [{**WORSE, "confidence": 55}], [])
+    if not real:
+        said = {"fixed": False, "not_a_problem": True, "explanation": "It is documented."}
+        agent.responses["Undocumented"] = said
     await landing.configure()
     await landing.opened()
     await landing.command("fix")
-    assert len(forge.pushes) == 1
-    assert (await landing.statuses())["Undocumented"] == "open"
+    assert len(forge.pushes) == 1 + real
+    assert (await landing.statuses())["Undocumented"] == ("fixed" if real else "dismissed")
+    assert forge.statuses[-1][1].state is CheckState.SUCCESS
+    assert len(forge.resolved) == 2
+    assert await landing.findings.lessons(REPO) == []
+
+
+async def test_the_authors_problems_are_not_closed_unasked(app: App, forge, agent) -> None:
+    said = {"fixed": False, "not_a_problem": True, "explanation": "It is documented."}
+    agent.responses["Undocumented"] = said
+    await app.configure(autofix=Autofix.ALL)
+    await app.opened()
+    assert (await app.statuses())["Undocumented"] == "open"
 
 
 # --- Conflicts ---------------------------------------------------------------------------

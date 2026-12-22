@@ -112,6 +112,11 @@ class Findings:
     async def mark_fixed(self, finding: FindingRow, sha: str) -> None:
         await self._set(finding, status=FIXED, fixed_in=sha, dismissed_because=None)
 
+    async def on_own_work(self, finding: FindingRow) -> bool:
+        async with self._sessions() as session:
+            review = await session.get(ReviewRow, finding.review_id)
+        return review is not None and review.own_work
+
     async def last_reviewed(self, pr: PullRequest) -> str | None:
         """The commit up to which everything was reviewed: the head itself, or an earlier one if
         only our own work came after it. None if other changes still need a review."""

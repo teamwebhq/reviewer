@@ -36,7 +36,6 @@ MAX_AT_ONCE = 10
 MAX_AUTOMATIC_PER_PR = 20
 # When repairs of our own changes keep needing repairs, a person should look.
 MAX_ROUNDS = 3
-SURE = 85
 
 
 class AgentFailed(Exception):
@@ -45,6 +44,11 @@ class AgentFailed(Exception):
 
 class Fix(BaseModel):
     fixed: bool = Field(description="Whether you changed the code as asked")
+    not_a_problem: bool = Field(
+        default=False,
+        description="True if you checked, and the problem doesn't exist. Leave it out if it does, "
+        "but you didn't solve it",
+    )
     commit_message: str = Field(
         default="", description="A subject line of at most 72 characters, saying what changed"
     )
@@ -240,14 +244,15 @@ class Fixer:
         self._settings = ReviewSettingsStore(sessions)
 
     async def automatic(self, review: ReviewRow, ref: PullRequestRef) -> list[str]:
-        """The ids of the review's findings to fix without being asked. Mistakes in our own
-        changes are ours to repair, also where the settings leave other fixes to people."""
+        """The ids of the review's findings to fix without being asked. What we got wrong in
+        our own changes is ours to sort out, however sure we are and whatever the settings say
+        about other people's code: fixing starts with checking whether the problem is real."""
         policy = await self._settings.policy(ref.repo)
         state = await self._findings.state(ref)
         chosen = [
             f.id
             for f in review.findings
-            if policy.fixes(f.severity, f.confidence) or (review.own_work and f.confidence >= SURE)
+            if policy.fixes(f.severity, f.confidence) or review.own_work
         ]
         if chosen and state.own_rounds >= MAX_ROUNDS:
             what = f"Stopped after {MAX_ROUNDS} rounds of fixes in a row; the rest needs a person"
@@ -336,15 +341,38 @@ class Fixer:
         for finding, _, sha in done:
             if sha:
                 await self._findings.mark_fixed(finding, sha)
+        # On our own changes, a second look that finds no problem is enough to close it.
+        closed = [
+            finding.id
+            for finding, fix, sha in done
+            if unprompted
+            and not sha
+            and fix.not_a_problem
+            and await self._findings.on_own_work(finding)
+        ]
+        for finding, _, _ in done:
+            if finding.id in closed:
+                await self._findings.dismiss(finding, "")
+        if closed and not shas:
+            status = await self._findings.check_status(pr.ref)
+            await self._plugins.forge.set_status(pr, status)
         if shas:
             await self._findings.pushed(self._plugins.forge, pr, shas[-1], unprompted=unprompted)
         for finding, fix, sha in done:
+            settled = finding.id in closed
             did = f"Fixed in {sha[:7]}" if sha else "Tried to fix, but pushed nothing"
+            did = "Checked again, and it is no problem" if settled else did
             await self._reports.log(pr.ref, f"{did}: {finding.title}. {app_note(fix)}".strip())
-            await self.answer(pr.ref, finding, fix, sha)
+            await self.answer(pr.ref, finding, fix, sha, settled=settled)
 
     async def answer(
-        self, ref: PullRequestRef, finding: FindingRow, fix: Fix, sha: str | None
+        self,
+        ref: PullRequestRef,
+        finding: FindingRow,
+        fix: Fix,
+        sha: str | None,
+        *,
+        settled: bool,
     ) -> None:
         comment = comment_of(ref, finding)
         if comment is None:
@@ -354,7 +382,7 @@ class Fixer:
             text = f"**{finding.title}**\n\n{text}"
         try:
             await self._plugins.forge.reply(comment, text)
-            if sha and comment.thread:
+            if (sha or settled) and comment.thread:
                 await self._plugins.forge.resolve_thread(comment.thread)
         except PluginError as exc:
             log.warning("could not report on finding %s: %s", finding.id, exc)

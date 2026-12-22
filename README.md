@@ -89,7 +89,7 @@ It never force-pushes. If a fix breaks your tests, it gets one more try with the
 
 Whatever it pushes gets the same review as anyone's commits: a fix you asked for, an automatic one, or a merge. That review checks that each problem is really gone and that nothing else broke, and the check on the pull request waits for it. You only hear about it if something is wrong.
 
-Mistakes in its own commits it repairs without asking when it is sure, even where you left automatic fixes off. After three rounds in a row it stops and leaves the rest open for a person. The report isn't written again for these commits; `/reviewer review` does that.
+What it finds in its own commits it sorts out without asking, even where you left automatic fixes off. It checks first whether the problem is real, and closes the comment with an explanation if it isn't. After three rounds in a row it stops and leaves the rest open for a person. The report isn't written again for these commits; `/reviewer review` does that.
 
 ### Running your app
 
