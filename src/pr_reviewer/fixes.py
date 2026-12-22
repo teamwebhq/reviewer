@@ -29,9 +29,13 @@ from pr_reviewer.workspace import IDENTITY, WORKDIR, CommandFailed
 
 log = logging.getLogger(__name__)
 ATTEMPTS = 2  # the second is for when someone pushes while we work
+TRIES = 2  # at one fix: the second gets to see which tests the first broke
 MAX_AT_ONCE = 10
 # Another bot that answers each of our pushes with one of its own would otherwise keep us going.
 MAX_AUTOMATIC_PER_PR = 20
+# When repairs of our own changes keep needing repairs, a person should look.
+MAX_ROUNDS = 3
+SURE = 85
 
 
 class AgentFailed(Exception):
@@ -96,6 +100,18 @@ The tests also run by themselves after you finish, and people are told the resul
 your explanation whether you ran them.
 """
 
+BROKE_TESTS = """
+You did this already, and it is committed. But with your change the tests fail, and they pass
+without it. Find out why, and repair your change. Only change a test if what it expects is wrong
+now. If you can't solve the problem without breaking something else, say that it isn't fixed.
+
+<output>
+{output}
+</output>
+
+Give the commit message and the explanation for your change as a whole.
+"""
+
 UNPROMPTED = """
 Nobody asked for this fix. So first make sure that the problem is real. If how to fix it is a
 choice that belongs to the author, change nothing, and ask them in your explanation.
@@ -129,19 +145,24 @@ async def make_fix(
     app: App, pr: PullRequest, policy: Policy, finding: FindingRow, prompt: str
 ) -> tuple[Fix, Patch | None]:
     """Fix one finding on top of the workspace's current commit. Leaves the workspace clean. A fix
-    that breaks the tests comes back without a patch."""
+    that breaks the tests gets a second try, and comes back without a patch if that fails too."""
     space = app.space
-    tested = TESTED if app.env and app.env.test else ""
+    tests = bool(app.env and app.env.test)
+    prompt += FIX_RULES + (TESTED if tests else "")
     parent = (await space.execute(f"cd {WORKDIR} && git rev-parse HEAD")).stdout.strip()
+    broken: tuple[Fix, str] | None = None
     try:
-        output = await run_task(
-            app, pr, policy, AgentTaskKind.FIX, prompt + FIX_RULES + tested, Fix.model_json_schema()
-        )
-        try:
-            fix = Fix.model_validate(output)
-        except ValidationError as exc:
-            raise AgentFailed(f"the agent's answer doesn't fit the schema: {exc}") from exc
-        if fix.fixed:
+        for _ in range(TRIES):
+            again = BROKE_TESTS.format(output=broken[1]) if broken else ""
+            output = await run_task(
+                app, pr, policy, AgentTaskKind.FIX, prompt + again, Fix.model_json_schema()
+            )
+            try:
+                fix = Fix.model_validate(output)
+            except ValidationError as exc:
+                raise AgentFailed(f"the agent's answer doesn't fit the schema: {exc}") from exc
+            if not fix.fixed:
+                break
             message = fix.commit_message.strip() or f"Fix: {finding.title}"
             await space.write_file("message", message.encode())
             # One commit, whatever the agent did to the index or committed by itself.
@@ -154,19 +175,21 @@ async def make_fix(
             mbox = (await space.read_file("patch")).decode(errors="surrogateescape")
             if not mbox:
                 raise AgentFailed("the agent says it fixed the problem, but it changed nothing")
-            if app.env and app.env.test:
+            if tests:
                 output_of_tests = await app.tests_broken_since(parent)
                 if output_of_tests is not None:
-                    await space.reset(parent)
-                    return tests_broke(fix, output_of_tests), None
+                    broken = fix, output_of_tests
+                    continue
                 said = f"{fix.explanation} {app.tests_note}"
                 fix = fix.model_copy(update={"explanation": said})
             return fix, Patch(message=message, mbox=mbox, finding_id=finding.id)
     except AgentFailed, CommandFailed, PluginError:
         await space.reset(parent)
-        raise
+        if broken is None:
+            raise
+        log.warning("the second try at finding %s failed", finding.id, exc_info=True)
     await space.reset(parent)
-    return fix, None
+    return (tests_broke(*broken) if broken else fix), None
 
 
 def tests_broke(fix: Fix, output: str) -> Fix:
@@ -209,9 +232,20 @@ class Fixer:
         self._settings = ReviewSettingsStore(sessions)
 
     async def automatic(self, review: ReviewRow, ref: PullRequestRef) -> list[str]:
-        """The ids of the review's findings to fix without being asked."""
+        """The ids of the review's findings to fix without being asked. Mistakes in our own
+        changes are ours to repair, also where the settings leave other fixes to people."""
         policy = await self._settings.policy(ref.repo)
-        return [f.id for f in review.findings if policy.fixes(f.severity, f.confidence)]
+        state = await self._findings.state(ref)
+        chosen = [
+            f.id
+            for f in review.findings
+            if policy.fixes(f.severity, f.confidence) or (review.own_work and f.confidence >= SURE)
+        ]
+        if chosen and state.own_rounds >= MAX_ROUNDS:
+            what = f"Stopped after {MAX_ROUNDS} rounds of fixes in a row; the rest needs a person"
+            await self._reports.log(ref, what)
+            return []
+        return chosen
 
     async def fix(self, ref: PullRequestRef, ids: list[str] | None) -> None:
         """Fix the findings with these ids, or if None, every open one because someone asked."""
@@ -276,12 +310,17 @@ class Fixer:
                 continue
             except UnsupportedOperation as exc:
                 return f"I couldn't push the fixes: {exc}."
-            await self._report(pr, results, [c.sha for c in commits])
+            await self._report(pr, results, [c.sha for c in commits], unprompted=ids is not None)
             return None
         return "The branch keeps moving while I work on it. Ask again when it has settled."
 
     async def _report(
-        self, pr: PullRequest, results: list[tuple[FindingRow, Fix, Patch | None]], shas: list[str]
+        self,
+        pr: PullRequest,
+        results: list[tuple[FindingRow, Fix, Patch | None]],
+        shas: list[str],
+        *,
+        unprompted: bool,
     ) -> None:
         remaining = iter(shas)
         done = [(f, fix, next(remaining) if patch else None) for f, fix, patch in results]
@@ -290,7 +329,7 @@ class Fixer:
             if sha:
                 await self._findings.mark_fixed(finding, sha)
         if shas:
-            await self._findings.carry_over(self._plugins.forge, pr, shas[-1])
+            await self._findings.pushed(self._plugins.forge, pr, shas[-1], unprompted=unprompted)
         for finding, fix, sha in done:
             did = f"Fixed in {sha[:7]}" if sha else "Tried to fix, but pushed nothing"
             await self._reports.log(pr.ref, f"{did}: {finding.title}. {app_note(fix)}".strip())

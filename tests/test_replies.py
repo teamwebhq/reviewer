@@ -142,13 +142,13 @@ async def test_fix_is_one_commit(
     assert (forge.path / "new.py").exists()
 
     ref, status = forge.statuses[-1]
-    assert status.state is CheckState.SUCCESS
+    assert status.state is CheckState.PENDING
     [row] = await talk.findings.of(REF)
     assert row.status == "fixed" and said == f"Fixed in {row.fixed_in}. Plus now."
     assert forge.resolved == {talk.thread}
-    # Our own commit counts as reviewed.
+    # Its review only has to look at what came after the reviewed commit.
     fixed = forge.pull_requests[REF].model_copy(update={"head_sha": row.fixed_in})
-    assert await talk.findings.covers(fixed)
+    assert await talk.findings.last_reviewed(fixed) == head
 
 
 async def test_agent_may_decline_to_fix(talk: Conversation, forge: LocalForge) -> None:

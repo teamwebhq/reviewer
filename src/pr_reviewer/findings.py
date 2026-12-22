@@ -76,7 +76,9 @@ class Findings:
         key = (ref.repo.forge, ref.repo.full_name, ref.number)
         async with self._sessions() as session:
             row = await session.get(PullRequestRow, key)
-        return row or PullRequestRow(forge=key[0], repo=key[1], number=key[2], automatic_fixes=0)
+        return row or PullRequestRow(
+            forge=key[0], repo=key[1], number=key[2], automatic_fixes=0, own_rounds=0
+        )
 
     async def update_state(self, ref: PullRequestRef, **values: str | int) -> None:
         row = await self.state(ref)
@@ -85,13 +87,18 @@ class Findings:
         async with self._sessions.begin() as session:
             await session.merge(row)
 
-    async def carry_over(self, forge: Forge, pr: PullRequest, sha: str) -> None:
-        """We pushed `sha` on top of `pr`. That gets no review, so its check takes over what is
-        known, provided that the commit below it was reviewed."""
-        if await self.covers(pr):
+    async def pushed(
+        self, forge: Forge, pr: PullRequest, sha: str, *, unprompted: bool = False
+    ) -> None:
+        """We pushed `sha` on top of `pr`. The forge's event about that leads to its review, which
+        only has to look at our own work if the rest was reviewed."""
+        rounds = (await self.state(pr.ref)).own_rounds + 1 if unprompted else 0
+        await self.update_state(pr.ref, own_rounds=rounds)
+        if await self.last_reviewed(pr):
             await self.update_state(pr.ref, covered_head=sha)
             head = pr.model_copy(update={"head_sha": sha})
-            await forge.set_status(head, await self.check_status(pr.ref))
+            status = CheckStatus(state=CheckState.PENDING, title="My own changes need a review")
+            await forge.set_status(head, status)
 
     async def _set(self, finding: FindingRow, **values: str | None) -> None:
         async with self._sessions.begin() as session:
@@ -105,13 +112,16 @@ class Findings:
     async def mark_fixed(self, finding: FindingRow, sha: str) -> None:
         await self._set(finding, status=FIXED, fixed_in=sha, dismissed_because=None)
 
-    async def covers(self, pr: PullRequest) -> bool:
-        """Whether the head has been reviewed, or is our own work on top of that."""
-        if (await self.state(pr.ref)).covered_head == pr.head_sha:
-            return True
+    async def last_reviewed(self, pr: PullRequest) -> str | None:
+        """The commit up to which everything was reviewed: the head itself, or an earlier one if
+        only our own work came after it. None if other changes still need a review."""
         async with self._sessions() as session:
-            query = select(ReviewRow.id).where(*_same_pr(pr.ref), ReviewRow.head_sha == pr.head_sha)
-            return await session.scalar(query.limit(1)) is not None
+            reviewed = select(ReviewRow.head_sha).where(*_same_pr(pr.ref))
+            if await session.scalar(reviewed.where(ReviewRow.head_sha == pr.head_sha).limit(1)):
+                return pr.head_sha
+            if (await self.state(pr.ref)).covered_head != pr.head_sha:
+                return None
+            return await session.scalar(reviewed.order_by(ReviewRow.id.desc()).limit(1))
 
     async def check_status(self, ref: PullRequestRef, summary: str = "") -> CheckStatus:
         found = await self.of(ref)

@@ -123,6 +123,7 @@ class ReviewRow(Base):
     repo: Mapped[str] = mapped_column(String(255))
     number: Mapped[int] = mapped_column(Integer)
     head_sha: Mapped[str] = mapped_column(String(64))
+    own_work: Mapped[bool] = mapped_column(default=False)  # only looked at our own commits
     summary: Mapped[str] = mapped_column(Text)
     input_tokens: Mapped[int] = mapped_column(Integer)
     output_tokens: Mapped[int] = mapped_column(Integer)
@@ -135,16 +136,18 @@ class ReviewRow(Base):
 
 
 class PullRequestRow(Base):
-    """What we did to a pull request by ourselves. Pull requests we never pushed to have none."""
+    """What we did to a pull request by ourselves."""
 
     __tablename__ = "pull_requests"
 
     forge: Mapped[str] = mapped_column(String(32), primary_key=True)
     repo: Mapped[str] = mapped_column(String(255), primary_key=True)
     number: Mapped[int] = mapped_column(Integer, primary_key=True)
-    # A commit of ours on top of a reviewed one. It gets no review of its own.
+    # Our latest commit, if all that isn't ours below it was reviewed. The review of this commit
+    # only has to look at what we did.
     covered_head: Mapped[str | None] = mapped_column(String(64))
     automatic_fixes: Mapped[int] = mapped_column(Integer, default=0)
+    own_rounds: Mapped[int] = mapped_column(Integer, default=0)  # pushes in a row, unprompted
     conflict_tried_head: Mapped[str | None] = mapped_column(String(64))
     app_comment: Mapped[bool] = mapped_column(default=False)  # it has one, to keep up to date
 

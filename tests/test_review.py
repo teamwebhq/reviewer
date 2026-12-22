@@ -153,8 +153,8 @@ async def test_events_lead_to_reviews(
     assert await deliver(changed("opened")) == 0  # nobody switched the repository on
     await settings.set_enabled(REPO, True)
     assert await deliver(changed("closed")) == 0
-    assert await deliver(changed("updated", by_self=True)) == 0
-    assert await deliver(changed("opened")) == 1
+    assert await deliver(changed("updated", by_self=True)) == 1  # nothing was reviewed before
+    assert await deliver(changed("opened")) == 0
     assert await deliver(changed("updated")) == 0  # the same commit
     assert await deliver(command("review")) == 0  # alice can only read
     forge.permissions[(REPO, "alice")] = Permission.WRITE

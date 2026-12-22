@@ -115,9 +115,11 @@ def register_handlers(
             log.info("ignored: reviews are off for %s", repo.full_name)
             return
         match event:
-            case PullRequestChanged() if event.action != "closed" and not event.by_self:
+            case PullRequestChanged() if event.action != "closed":
+                # Our own pushes too. This waits for the job that pushed, which has the same key.
                 await enqueue_review(event, force=False)
-                await enqueue_conflicts(event.pr)
+                if not event.by_self:
+                    await enqueue_conflicts(event.pr)
             case BranchPushed() if (await settings.policy(repo)).resolve_conflicts:
                 # Forges send nothing when a pull request starts to conflict.
                 for ref in await plugins.forge.list_open_pull_requests(
@@ -146,6 +148,8 @@ def register_handlers(
                 return
             if ids := await fixer.automatic(review, ref):
                 await enqueue_fixes(ref, ids)
+            if review.own_work:
+                return  # the report's explanation still holds
             if await explainer.announce(ref):
                 # Under its own key: replies and fixes shouldn't have to wait for this.
                 key = f"explain:{_pr_key(ref)}"

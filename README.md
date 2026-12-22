@@ -83,7 +83,13 @@ Both of these are off until you switch them on, under Defaults or per repository
 - **Fix without being asked:** after a review, it fixes the findings it is sure about (confidence 85 or more), one commit each, in a single push. You choose between all of them and only the serious ones. If the fix is a matter of choice, it asks instead. It stops after 20 automatic fixes on a pull request.
 - **Resolve merge conflicts:** when a push makes a pull request conflict, it merges the base branch into the pull request's branch and resolves the conflicts. If it isn't sure, it comments with what has to be decided, and doesn't try again until the branch changes.
 
-It never force-pushes, and its own commits don't get a new review.
+It never force-pushes. If a fix breaks your tests, it gets one more try with their output, and isn't pushed if they still fail.
+
+### It reviews its own commits
+
+Whatever it pushes gets the same review as anyone's commits: a fix you asked for, an automatic one, or a merge. That review checks that each problem is really gone and that nothing else broke, and the check on the pull request waits for it. You only hear about it if something is wrong.
+
+Mistakes in its own commits it repairs without asking when it is sure, even where you left automatic fixes off. After three rounds in a row it stops and leaves the rest open for a person. The report isn't written again for these commits; `/reviewer review` does that.
 
 ### Running your app
 

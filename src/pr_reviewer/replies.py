@@ -163,7 +163,7 @@ class Replier:
         await self._plugins.forge.reply(event.comment, f"Dismissed.{note}")
         await self._resolve(event)
         pr = await self._plugins.forge.get_pull_request(event.comment.pr)
-        if await self._findings.covers(pr):
+        if await self._findings.last_reviewed(pr) == pr.head_sha:
             await self._plugins.forge.set_status(pr, await self._findings.check_status(pr.ref))
 
     async def _resolve(self, event: CommentReplied) -> None:
@@ -225,6 +225,6 @@ class Replier:
         await self._findings.mark_fixed(finding, commit.sha)
         did = f"Fixed in {commit.sha[:7]}, as {event.author} asked: {finding.title}."
         await self._reports.log(event.comment.pr, f"{did} {app_note(fix)}")
-        await self._findings.carry_over(forge, pr, commit.sha)
+        await self._findings.pushed(forge, pr, commit.sha)
         await forge.reply(event.comment, f"Fixed in {commit.sha}. {fix.explanation}")
         await self._resolve(event)

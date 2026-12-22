@@ -7,7 +7,9 @@ from pr_reviewer.conflicts import Resolver
 from pr_reviewer.domain import (
     AgentResult,
     AgentTask,
+    AgentTaskKind,
     CheckState,
+    CommitRef,
     Mergeability,
     Permission,
     ThreadComment,
@@ -17,7 +19,7 @@ from pr_reviewer.environment import Environments
 from pr_reviewer.events import BranchPushed, CommandIssued, PullRequestChanged
 from pr_reviewer.explain import Explainer
 from pr_reviewer.findings import Findings
-from pr_reviewer.fixes import MAX_AUTOMATIC_PER_PR, Fixer
+from pr_reviewer.fixes import MAX_AUTOMATIC_PER_PR, MAX_ROUNDS, Fixer
 from pr_reviewer.jobs import JobQueue
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
@@ -152,7 +154,7 @@ async def test_fixes_what_it_is_sure_about(app: App, forge: LocalForge, tmp_path
     assert "Do you want A or B?" in said
     assert len([s for s in said if s.startswith("Fixed in ")]) == 2
     assert len(forge.resolved) == 2
-    assert forge.statuses[-1][1].title == "2 open findings"
+    assert forge.statuses[-1][1].state is CheckState.PENDING  # until that is reviewed
     assert (await app.findings.state(REF)).automatic_fixes == 3
 
 
@@ -208,6 +210,94 @@ async def test_moving_branch(app: App, forge: LocalForge, monkeypatch: pytest.Mo
     assert "fixed" not in (await app.statuses()).values()
 
 
+# --- Reviews of our own commits ------------------------------------------------------------
+
+
+@pytest.fixture
+def landing(app: App, forge: LocalForge, tmp_path, monkeypatch: pytest.MonkeyPatch) -> App:
+    """Pushes end up on the branch, and the forge tells us about them."""
+
+    async def push(pr, patches):
+        forge.pushes.append((pr.ref, patches))
+        git(forge.path, "checkout", "-q", "feature")
+        shas = []
+        for patch in patches:
+            (tmp_path / "landing.patch").write_text(patch.mbox)
+            git(forge.path, "am", "-q", str(tmp_path / "landing.patch"))
+            shas.append(git(forge.path, "rev-parse", "HEAD"))
+        git(forge.path, "checkout", "-q", "main")
+        update = {"head_sha": shas[-1]}
+        forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update=update)
+        event = PullRequestChanged(
+            delivery_id="d", pr=REF, action="updated", actor="r", head_sha="x", by_self=True
+        )
+        await app.queue.enqueue("forge_event", {"event": event.model_dump(mode="json")})
+        return [CommitRef(repo=REPO, sha=sha) for sha in shas]
+
+    monkeypatch.setattr(forge, "push", push)
+    return app
+
+
+def reviewing(agent: WorkingAgent, *rounds: list[dict]) -> list[str]:
+    """What each review finds, the last one from then on. Returns their prompts as they come."""
+    prompts: list[str] = []
+    run = agent.run
+
+    async def scripted(sandboxes, sandbox, task: AgentTask) -> AgentResult:
+        if task.kind is AgentTaskKind.REVIEW:
+            found = rounds[min(len(prompts), len(rounds) - 1)]
+            agent.responses["review"] = {"summary": "Adds add().", "findings": found}
+            prompts.append(task.prompt)
+        return await run(sandboxes, sandbox, task)
+
+    agent.run = scripted  # type: ignore[method-assign]
+    return prompts
+
+
+SUBTRACTS = {**FINDING, "title": "Subtracts"}
+WORSE = {**FINDING, "title": "Undocumented", "severity": 40}
+
+
+async def test_own_mistakes_are_found_and_repaired(landing: App, forge, agent) -> None:
+    prompts = reviewing(agent, [SUBTRACTS], [WORSE], [])
+    await landing.configure()  # no automatic fixes
+    head = forge.pull_requests[REF].head_sha
+    await landing.opened()
+    assert forge.pushes == []
+    await landing.command("fix")
+    first = git(forge.path, "rev-parse", "feature~1")
+    assert len(forge.pushes) == 2 and len(prompts) == 3
+    assert "automated fixer" not in prompts[0]
+    assert f"{head}..HEAD" in prompts[1] and "app.py:2 Subtracts" in prompts[1]
+    assert f"{first}..HEAD" in prompts[2] and "Subtracts" not in prompts[2]
+    assert await landing.statuses() == {"Subtracts": "fixed", "Undocumented": "fixed"}
+    assert forge.statuses[-1][1].state is CheckState.SUCCESS
+    assert len(forge.reviews) == 2  # nothing is said about the last one
+
+
+async def test_repairs_of_repairs_stop(landing: App, forge, agent) -> None:
+    agent.commands["Undocumented"] = "echo '# more' >> app.py"
+    prompts = reviewing(agent, [SUBTRACTS], [WORSE])
+    await landing.configure()
+    await landing.opened()
+    await landing.command("fix")
+    assert len(forge.pushes) == 1 + MAX_ROUNDS and len(prompts) == 2 + MAX_ROUNDS
+    assert forge.statuses[-1][1].title == "1 open finding"
+    # A full review is about the author's work too, and that isn't ours to change unasked.
+    await landing.command("review")
+    assert len(forge.pushes) == 1 + MAX_ROUNDS
+    assert "automated fixer" not in prompts[-1]
+
+
+async def test_doubts_about_own_work_wait_for_a_person(landing: App, forge, agent) -> None:
+    reviewing(agent, [SUBTRACTS], [{**WORSE, "confidence": 70}])
+    await landing.configure()
+    await landing.opened()
+    await landing.command("fix")
+    assert len(forge.pushes) == 1
+    assert (await landing.statuses())["Undocumented"] == "open"
+
+
 # --- Conflicts ---------------------------------------------------------------------------
 
 
@@ -243,12 +333,13 @@ async def test_resolves_conflicts_when_the_base_moves(
     assert "resolved the conflicts in `app.py`" in forge.comments[-1][1]
 
 
-async def test_check_carries_over_to_the_merge(app: App, forge: LocalForge, conflict: str) -> None:
+async def test_check_waits_for_the_review_of_the_merge(
+    app: App, forge: LocalForge, conflict: str
+) -> None:
     await app.configure(resolve_conflicts=True)
     await app.opened()
     assert len(forge.reviews) == 1 and len(forge.merges) == 1
-    assert forge.statuses[-1][1].title == "4 open findings"
-    assert forge.statuses[-1][1].state is CheckState.NEUTRAL
+    assert forge.statuses[-1][1].state is CheckState.PENDING
 
 
 @pytest.mark.parametrize(

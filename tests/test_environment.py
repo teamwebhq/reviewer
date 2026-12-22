@@ -15,7 +15,7 @@ from pr_reviewer.review import Reviewer
 from pr_reviewer.review_settings import Autofix
 from pr_reviewer.screenshots import Shot
 from pr_reviewer.workspace import execute
-from tests.conftest import REF, REPO, LocalForge, git
+from tests.conftest import FINDING, REF, REPO, LocalForge, git
 from tests.test_fixes import PUSHED, App, WorkingAgent
 from tests.test_fixes import agent as agent
 from tests.test_fixes import app as app
@@ -241,6 +241,22 @@ async def test_fix_that_breaks_the_tests_is_not_pushed(configured, app: App, for
     assert any(body.endswith("Done. The tests pass.") for _, body in forge.comments)
     assert any("the tests fail with my change" in body for _, body in forge.comments)
     assert (await app.statuses())["Undocumented"] == "open"
+
+
+async def test_fix_gets_a_second_try_with_the_output(
+    configured, app: App, forge, agent: WorkingAgent
+) -> None:
+    # The first try leaves "# adds" behind, which these tests don't allow.
+    agent.commands = {
+        "You did this already": "sed -i.bak 's/# adds/# sums/' app.py && rm app.py.bak",
+        **agent.commands,
+    }
+    agent.responses["review"]["findings"] = [{**FINDING, "title": "Undocumented"}]
+    await app.configure(autofix=Autofix.ALL)
+    await app.opened()
+    [(_, [patch])] = forge.pushes
+    assert "+# sums" in patch.mbox and "# adds" not in patch.mbox
+    assert (await app.statuses())["Undocumented"] == "fixed"
 
 
 async def test_tests_that_failed_before_do_not_count(app: App, forge) -> None:

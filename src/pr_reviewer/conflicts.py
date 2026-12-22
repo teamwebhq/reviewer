@@ -172,7 +172,7 @@ class Resolver:
         except UnsupportedOperation as exc:
             await self._say(pr, f"I couldn't push the merge: {exc}.")
             return
-        await self._findings.carry_over(self._plugins.forge, pr, commit.sha)
+        await self._findings.pushed(self._plugins.forge, pr, commit.sha)
         await self._reports.log(pr.ref, f"Resolved {what} in {commit.sha[:7]}")
         await self._plugins.forge.comment(
             pr.ref,

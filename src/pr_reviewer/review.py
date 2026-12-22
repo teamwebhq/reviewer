@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -39,6 +40,14 @@ from pr_reviewer.workspace import WORKDIR
 
 log = logging.getLogger(__name__)
 HOW_TO_REPLY = "<sub>Reply to a comment to ask about it, dismiss it, or have me fix it.</sub>"
+
+
+@dataclass(frozen=True)
+class OwnWork:
+    """What we pushed since the last review, when nothing else was."""
+
+    since: str  # the commit that was reviewed
+    solves: list[FindingRow]
 
 
 class ReviewFailed(Exception):
@@ -87,6 +96,43 @@ def _because(finding: FindingRow) -> str:
     return f" (because: {finding.dismissed_because})" if finding.dismissed_because else ""
 
 
+def _whole(pr: PullRequest, merge_base: str) -> str:
+    return f"""\
+Review the pull request "{pr.title}" by {pr.author}. Its branch is checked out in the current
+directory. See its changes with `git diff {merge_base} HEAD`, and its commits with
+`git log {merge_base}..HEAD`.
+
+Report problems that this pull request introduces, of these categories only:"""
+
+
+def _own(pr: PullRequest, merge_base: str, own: OwnWork) -> str:
+    text = f"""\
+The pull request "{pr.title}" by {pr.author} is checked out in the current directory. See all of
+its changes with `git diff {merge_base} HEAD`.
+
+It was reviewed up to commit {own.since}. The commits after that were made by an automated fixer,
+and no person has looked at them. Review those as strictly as you would review anyone's. See them
+with `git log -p --first-parent --remerge-diff {own.since}..HEAD`. For a merge, that shows how
+its conflicts were resolved.
+"""
+    if own.solves:
+        listed = "\n".join(f"- {f.file}:{f.line} {f.title}\n  {f.body}" for f in own.solves)
+        text += f"""
+They are meant to solve the problems below. Check for each that it is really gone, everywhere it
+occurs, and not just hidden. If it isn't, report what is still wrong as a finding.
+
+{listed}
+"""
+    return (
+        text
+        + """
+Check too that they didn't break anything else or change more than they needed to. In your
+summary, still say what the pull request as a whole does, with your verdict on it as it is now.
+
+Report problems that these commits introduce or fail to solve, of these categories only:"""
+    )
+
+
 def prompt(
     pr: PullRequest,
     merge_base: str,
@@ -94,6 +140,7 @@ def prompt(
     lessons: list[FindingRow],
     policy: Policy,
     about_app: str = "",
+    own: OwnWork | None = None,
 ) -> str:
     kinds = "\n".join(f"- {k.value}: {KINDS[k].looks_for}" for k in policy.kinds)
     if CUSTOM in policy.categories:
@@ -101,11 +148,7 @@ def prompt(
     limits = PICKINESS[policy.pickiness]
     linter = "" if Kind.STYLE in policy.kinds else ", or anything a linter would catch"
     text = f"""\
-Review the pull request "{pr.title}" by {pr.author}. Its branch is checked out in the current
-directory. See its changes with `git diff {merge_base} HEAD`, and its commits with
-`git log {merge_base}..HEAD`.
-
-Report problems that this pull request introduces, of these categories only:
+{_own(pr, merge_base, own) if own else _whole(pr, merge_base)}
 
 {kinds.strip()}
 
@@ -192,14 +235,16 @@ class Reviewer:
 
     async def review(self, ref: PullRequestRef, *, force: bool = False) -> ReviewRow | None:
         """Review the current head. Returns None if there was nothing to do: a draft, or a
-        commit that has been reviewed already. `force` reviews those too."""
+        commit that has been reviewed already. `force` reviews those too. Where only our own
+        commits are new, just those are reviewed, unless forced."""
         forge = self._plugins.forge
         pr = await forge.get_pull_request(ref)
-        if not force and (pr.is_draft or await self._findings.covers(pr)):
+        since = None if force else await self._findings.last_reviewed(pr)
+        if since == pr.head_sha or (pr.is_draft and not since and not force):
             return None
         await forge.set_status(pr, CheckStatus(state=CheckState.RUNNING, title="Reviewing"))
         try:
-            row = await self._review(pr)
+            row = await self._review(pr, since)
         except Exception as exc:
             log.warning("review of %s#%s failed: %s", ref.repo.full_name, ref.number, exc)
             await self._reports.log(ref, f"The review of {pr.head_sha[:7]} failed")
@@ -215,10 +260,10 @@ class Reviewer:
         await forge.set_status(pr, await self._findings.check_status(ref, row.summary))
         return row
 
-    async def _review(self, pr: PullRequest) -> ReviewRow:
+    async def _review(self, pr: PullRequest, since: str | None) -> ReviewRow:
         policy = await self._settings.policy(pr.ref.repo)
         earlier = await self._findings.of(pr.ref)
-        result = await self._run_agent(pr, policy, earlier)
+        result = await self._run_agent(pr, policy, earlier, since)
         if not result.ok:
             raise ReviewFailed(result.error or "the agent failed")
         try:
@@ -244,13 +289,16 @@ class Reviewer:
         summary = output.summary
         if findings:
             summary += f"\n\n{HOW_TO_REPLY}"
-        comments = await self._plugins.forge.post_review(pr, summary, findings)
+        comments = {}
+        if findings or not since:  # that our own work is fine is no news
+            comments = await self._plugins.forge.post_review(pr, summary, findings)
 
         row = ReviewRow(
             forge=pr.ref.repo.forge,
             repo=pr.ref.repo.full_name,
             number=pr.ref.number,
             head_sha=pr.head_sha,
+            own_work=since is not None,
             summary=output.summary,
             input_tokens=result.usage.input_tokens,
             output_tokens=result.usage.output_tokens,
@@ -272,14 +320,17 @@ class Reviewer:
             session.add(row)
         count = len(findings)
         found = f"{count} finding{'' if count == 1 else 's'}" if count else "nothing to report"
-        await self._reports.log(pr.ref, f"Reviewed {pr.head_sha[:7]}: {found}")
+        what = "my own changes up to " if since else ""
+        await self._reports.log(pr.ref, f"Reviewed {what}{pr.head_sha[:7]}: {found}")
+        if not since:
+            await self._findings.update_state(pr.ref, own_rounds=0)
         still_open = by_status(earlier, OPEN)
         numbers = set(output.fixed_earlier)
         await self._settle_fixed(pr, [f for n, f in enumerate(still_open, 1) if n in numbers])
         return row
 
     async def _run_agent(
-        self, pr: PullRequest, policy: Policy, earlier: list[FindingRow]
+        self, pr: PullRequest, policy: Policy, earlier: list[FindingRow], since: str | None
     ) -> AgentResult:
         learned = await self._findings.lessons(pr.ref.repo, besides=pr.ref.number)
         lessons = [finding for finding, _ in learned]
@@ -287,11 +338,16 @@ class Reviewer:
             look = await self._app_check.look_and_report(app, pr)
             about_app = app.for_agent() + look.for_agent()
             space = app.space
+            own = None
+            if since:
+                listed = await space.execute(f"cd {WORKDIR} && git rev-list {since}..HEAD")
+                commits = set(listed.stdout.split())
+                own = OwnWork(since, [f for f in earlier if f.fixed_in in commits])
             return await space.run_agent(
                 AgentTask(
                     kind=AgentTaskKind.REVIEW,
                     workdir=WORKDIR,
-                    prompt=prompt(pr, space.merge_base, earlier, lessons, policy, about_app),
+                    prompt=prompt(pr, space.merge_base, earlier, lessons, policy, about_app, own),
                     output_schema=output_schema(policy),
                     skills=policy.skills,
                 )
