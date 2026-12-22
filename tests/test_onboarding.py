@@ -85,7 +85,7 @@ async def test_does_not_propose_what_does_not_start(
     draft = await ask(app, forge)
     assert draft["state"] == "failed" and forge.proposals == []
     assert len(agent.tasks) == TRIES
-    assert "`API_KEY`: the shop" in draft["text"] and "failed" in draft["text"]
+    assert "It needs `API_KEY` (the shop)." in draft["text"] and "failed" in draft["text"]
     assert "API_KEY" in forge.comments[-1][1]
 
 

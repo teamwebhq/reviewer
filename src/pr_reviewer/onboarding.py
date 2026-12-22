@@ -324,11 +324,11 @@ class Onboarding:
     def _needed(self, repo: RepoRef, draft: Draft) -> str:
         if not draft.variables:
             return ""
-        page = "its page in the reviewer, under Variables"
+        needed = ", ".join(f"`{v.name}` ({v.why})" for v in draft.variables)
+        where = "under Variables on the repository's page in the reviewer"
         if self._public_url:
-            page = f"[{page}]({self._public_url}/repos/{repo.full_name}#variables)"
-        listed = "\n".join(f"- `{v.name}`: {v.why}" for v in draft.variables)
-        return f"It needs these variables. Set them on {page}, for test accounts only:\n\n{listed}"
+            where += f", {self._public_url}/repos/{repo.full_name}#variables"
+        return f"It needs {needed}. Use test accounts only, and set the values {where}"
 
     def _why_not(self, repo: RepoRef, draft: Draft, trial: Trial) -> str:
         parts = [f"The app doesn't start with what I tried. {trial.problem}", draft.explanation]

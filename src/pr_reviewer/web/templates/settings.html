@@ -183,7 +183,7 @@ request when the app starts. <a href="">Look again</a></p>
 {% endif %}
 <p class="muted">Nothing has been set up yet. That happens with the next pull request, if the file is there.
 If it isn't, the agent can work out how the app runs, try it, and open a pull request with the file.</p>
-<button class="change" form="repo-action" name="init" value="1">{{ "Try again" if draft.state == "failed" else "Write another one" if draft.state == "proposed" else "Write the file for me" }}</button>
+<div class="actions"><button class="change" form="repo-action" name="init" value="1">{{ "Try again" if draft.state == "failed" else "Write another one" if draft.state == "proposed" else "Write the file for me" }}</button></div>
 {% endif %}
 {% endif %}
 {% if app.snapshot or app.error %}
