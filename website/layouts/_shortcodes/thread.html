@@ -1,0 +1,2 @@
+{{- /* A conversation on a pull request. Holds "say" shortcodes. */ -}}
+<div class="thread not-prose">{{ with .Get "where" }}<p class="where">{{ . | markdownify }}</p>{{ end }}{{ .Inner }}</div>

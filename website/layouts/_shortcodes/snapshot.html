@@ -1,0 +1,8 @@
+{{- /* Setup runs once; pull requests start from its result. */ -}}
+<div class="dia not-prose">
+  <div class="box"><b>Base branch</b><span>A fresh machine, with <code>setup</code> run on it</span></div>
+  <div class="flow"><svg viewBox="0 0 12 26" aria-hidden="true"><path d="M6 1v23M2 20l4 4 4-4"/></svg>Once, and again when a key file changes</div>
+  <div class="box main"><b>Snapshot</b><span>The whole disk: images built, database seeded</span></div>
+  <div class="flow"><svg viewBox="0 0 12 26" aria-hidden="true"><path d="M6 1v23M2 20l4 4 4-4"/></svg>Copied for each pull request</div>
+  <div class="pair"><div class="box"><b>Pull request 1</b><span>its code, and <code>start</code></span></div><div class="box"><b>Pull request 2</b><span>its code, and <code>start</code></span></div></div>
+</div>

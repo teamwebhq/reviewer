@@ -1,0 +1,12 @@
+{{- /* How the parts fit together. */ -}}
+<div class="dia not-prose">
+  <div class="box"><b>GitHub</b><span>Your repositories, and a GitHub App of your own</span></div>
+  <div class="flow"><svg viewBox="0 0 12 26" aria-hidden="true"><path d="M6 2v22M2 6l4-4 4 4M2 20l4 4 4-4"/></svg>Pull requests and comments go in. Reviews, replies and commits come out.</div>
+  <div class="area"><p>Your Railway project, environment <code>production</code></p>
+  <div class="pair stack"><div class="box main"><b>Reviewer</b><span>Web UI, queue and everything that writes to GitHub</span></div><div class="box"><b>Volume</b><span>Settings, reviews and pictures</span></div></div></div>
+  <div class="flow"><svg viewBox="0 0 12 26" aria-hidden="true"><path d="M6 1v23M2 20l4 4 4-4"/></svg>Starts a sandbox for each job, and deletes it afterwards</div>
+  <div class="area"><p>Environment <code>sandboxes</code></p>
+  <div class="box"><b>Sandbox</b><span>Your code, your app and the agent. It can read one repository.</span></div></div>
+  <div class="flow"><svg viewBox="0 0 12 26" aria-hidden="true"><path d="M6 1v23M2 20l4 4 4-4"/></svg>The agent asks the model</div>
+  <div class="box"><b>Claude</b><span>Your subscription or API key</span></div>
+</div>

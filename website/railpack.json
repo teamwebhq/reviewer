@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "provider": "staticfile",
+  "packages": { "hugo-extended": "0.169.0", "go": "1.27.1" },
+  "steps": {
+    "site": {
+      "inputs": [{ "step": "packages:mise" }, { "local": true, "include": ["."] }],
+      "commands": ["hugo --minify --panicOnWarning"]
+    },
+    "build": {
+      "inputs": ["...", { "step": "site", "include": ["public"] }]
+    }
+  }
+}

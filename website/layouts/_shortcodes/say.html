@@ -1,0 +1,5 @@
+{{- $who := .Get "who" | default "reviewer" -}}
+<div class="say {{ if eq $who "reviewer" }}bot{{ end }}">
+  <p class="who">{{ if eq $who "reviewer" }}<img src="{{ "images/logo.svg" | relURL }}" alt="" width="20" height="20">{{ else }}<span class="face" aria-hidden="true">{{ substr $who 0 1 | upper }}</span>{{ end }}{{ $who }}{{ with .Get "note" }} <small>{{ . | markdownify }}</small>{{ end }}</p>
+  <div class="text">{{ .Inner | .Page.RenderString (dict "display" "block") }}</div>
+</div>

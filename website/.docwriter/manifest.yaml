@@ -1,0 +1,233 @@
+schema_version: 1
+project:
+  root: ../
+  type: python-web-app
+  framework: fastapi
+last_processed_sha: 5b646e09547b88d54e68e0cc768c4c2797b07deb
+last_run: '2026-12-22'
+features:
+  - id: introduction
+    name: Introduction
+    sources:
+      - src/pr_reviewer/app.py
+      - src/pr_reviewer/review.py
+    page: content/docs/_index.md
+    source_hash: a4ef55223021d95d070ee6652b48148cc9f3d062c4a446b6093be38c8bac43b3
+    status: documented
+  - id: requirements
+    name: Requirements and costs
+    sources:
+      - deploy/railway/railway.ts
+      - src/pr_reviewer/config.py
+    page: content/docs/getting-started/before-you-start.md
+    source_hash: 3adfd9b822c18e8bbdca3ebaff2d26eccbb9d0968be698b905c32a5b51c47e40
+    status: documented
+  - id: installation
+    name: Installation on Railway
+    sources:
+      - deploy/railway/railway.ts
+      - deploy/railway/package.json
+      - Dockerfile
+      - src/pr_reviewer/web/auth.py
+    page: content/docs/getting-started/install.md
+    source_hash: 8a0c9a79106c7e1c1d32a45aff8e9c7392a3355ae89bdb7f0182308fd63790a7
+    status: documented
+  - id: connections
+    name: Connecting accounts
+    sources:
+      - src/pr_reviewer/web/setup.py
+      - plugins/forge-github/src/pr_reviewer_github/setup.py
+      - plugins/agent-claude/src/pr_reviewer_claude/agent.py
+      - plugins/sandbox-railway/src/railway.ts
+    page: content/docs/getting-started/connect.md
+    source_hash: e552073d5952d88f55e2a9c152ab605c64ec69fc88e1a12207a0a01560401aef
+    status: documented
+  - id: first-review
+    name: First review
+    sources:
+      - src/pr_reviewer/web/pages.py
+      - src/pr_reviewer/review.py
+    page: content/docs/getting-started/first-review.md
+    source_hash: d16e9f7da8a16edb27c8cfec14b16841a273105176c24c12bf07a89ed1c008fc
+    status: documented
+  - id: reviews
+    name: Reviews
+    sources:
+      - src/pr_reviewer/review.py
+      - src/pr_reviewer/findings.py
+    page: content/docs/guide/reviews.md
+    source_hash: 545f2036ee1c4165614d46c61af1ade2f0879281a60844768f470b71d29c2cfc
+    status: documented
+  - id: replies
+    name: Replies and commands
+    sources:
+      - src/pr_reviewer/replies.py
+      - src/pr_reviewer/commands.py
+      - src/pr_reviewer/items.py
+      - src/pr_reviewer/asked.py
+    page: content/docs/guide/replies.md
+    source_hash: 8a0bf4d9455251d5f9098e525459762d5460d8a21f1b6e12133b82a33bb62f83
+    status: documented
+  - id: fixes
+    name: Fixes and conflicts
+    sources:
+      - src/pr_reviewer/fixes.py
+      - src/pr_reviewer/conflicts.py
+      - src/pr_reviewer/review_settings.py
+    page: content/docs/guide/fixes.md
+    source_hash: c20d2e09b0d9700a5a3e17531142531aa882fc0d5717e8d2815b977d5d0c0e83
+    status: documented
+  - id: report
+    name: The report
+    sources:
+      - src/pr_reviewer/reports.py
+      - src/pr_reviewer/explain.py
+      - src/pr_reviewer/web/report.py
+      - src/pr_reviewer/web/readers.py
+      - src/pr_reviewer/cleanup.py
+    page: content/docs/guide/report.md
+    source_hash: 44f59c162d8625c073567081289b47c4714b4f187dd97ba2843638a70a34f9cc
+    status: documented
+  - id: coding-agents
+    name: Coding agents
+    sources:
+      - src/pr_reviewer/web/agent.py
+    page: content/docs/guide/coding-agents.md
+    source_hash: f5113f216bf8fe91152babb21c642ccad06552a98ec00b29bdf915e60650cc98
+    status: documented
+  - id: settings
+    name: Settings
+    sources:
+      - src/pr_reviewer/review_settings.py
+      - src/pr_reviewer/web/pages.py
+    page: content/docs/guide/settings.md
+    source_hash: 20cc174f345380e28e2ccac5b9c8f06d7137588aa8c93fa8b635076d6a17db47
+    status: documented
+  - id: skills
+    name: Skills
+    sources:
+      - src/pr_reviewer/skill_upload.py
+      - src/pr_reviewer/review_settings.py
+    page: content/docs/guide/skills.md
+    source_hash: 621c1a429e8d757ba21d893d492ac7d361b64def60495b9745eda545a6015391
+    status: documented
+  - id: running-the-app
+    name: Running the app
+    sources:
+      - src/pr_reviewer/environment.py
+      - src/pr_reviewer/onboarding.py
+      - src/pr_reviewer/app_check.py
+      - src/pr_reviewer/screenshots.py
+    page: content/docs/your-app/_index.md
+    source_hash: b240ce58db76c94a08a03b01e33f3efbc988024737cbeae36f087c59196d526a
+    status: documented
+  - id: variables
+    name: Variables and secrets
+    sources:
+      - src/pr_reviewer/variables.py
+      - src/pr_reviewer/repo_config.py
+    page: content/docs/your-app/variables.md
+    source_hash: 97bc4d5f59a2e9cf055383a48d67ceae00cbf77de1fffa3d0139a87aeb99c737
+    status: documented
+  - id: projections
+    name: Projections
+    sources:
+      - src/pr_reviewer/projections.py
+      - src/pr_reviewer/repo_config.py
+    page: content/docs/your-app/projections.md
+    source_hash: 213229d4f03565176b5d2a8850e0b65bee20032c4a05ea3c6a0f235148421e3a
+    status: documented
+  - id: commands
+    name: Commands reference
+    sources:
+      - src/pr_reviewer/commands.py
+      - src/pr_reviewer/items.py
+    page: content/docs/reference/commands.md
+    source_hash: f34ff11d9164c4dfc7c4b2ba6e4de00c4b38eeb939d22dc60eb5cc153fdc51f1
+    status: documented
+  - id: reviewer-yml
+    name: .reviewer.yml
+    sources:
+      - src/pr_reviewer/repo_config.py
+      - src/pr_reviewer/environment.py
+    page: content/docs/reference/reviewer-yml.md
+    source_hash: cafb70a3692e7e056a26f12bf28c11f3990fa0562fd92d7f1b80f2631df53805
+    status: documented
+  - id: configuration
+    name: Configuration
+    sources:
+      - src/pr_reviewer/config.py
+      - src/pr_reviewer/__main__.py
+    page: content/docs/reference/configuration.md
+    source_hash: fc3f1f8bf8bc32de3b59e497edcf067ceef6fa237e60a7b3e31a2c03b7618a8b
+    status: documented
+    notes: >-
+      PLUGIN_FORGE_URL (GitHub Enterprise Server) exists in the code, but was never tried on a real server. The page says so.
+  - id: github-app
+    name: GitHub App
+    sources:
+      - plugins/forge-github/src/pr_reviewer_github/setup.py
+      - plugins/forge-github/src/pr_reviewer_github/forge.py
+      - src/pr_reviewer/web/readers.py
+    page: content/docs/reference/github-app.md
+    source_hash: 782fde184c96057fe703731da6979a479f96b27efb8585a88c1c2c0bb8fb9623
+    status: documented
+  - id: maintenance
+    name: Updates and backups
+    sources:
+      - deploy/railway/railway.ts
+      - src/pr_reviewer/db/__init__.py
+    page: content/docs/operate/updating.md
+    source_hash: 5e87ad18a9b4b2d11054e3cc8ad2177314192f43b5a8e556501683e226b847e6
+    status: documented
+  - id: costs
+    name: Costs
+    sources:
+      - src/pr_reviewer/review.py
+      - src/pr_reviewer/explain.py
+    page: content/docs/operate/costs.md
+    source_hash: 305bb5c9c2f4126da9aa44dbb4dad2593bab3125c4efc7aacad50b218b52d3d8
+    status: documented
+  - id: security
+    name: Security
+    sources:
+      - src/pr_reviewer/plugin_settings.py
+      - src/pr_reviewer/environment.py
+      - src/pr_reviewer/web/auth.py
+      - src/pr_reviewer/web/agent.py
+    page: content/docs/operate/security.md
+    source_hash: 9e67ee758d433ecc1fb175a99ca9c748579fb92dad45049ec9f1f5719c685faf
+    status: documented
+  - id: troubleshooting
+    name: Troubleshooting
+    sources:
+      - src/pr_reviewer/review.py
+      - src/pr_reviewer/jobs.py
+      - src/pr_reviewer/environment.py
+    page: content/docs/operate/troubleshooting.md
+    source_hash: 7930f8f6add2350ded620c3071d7b2b16491b80549a57f35d6cffa50ef5fb927
+    status: documented
+  - id: development
+    name: Development
+    sources:
+      - pyproject.toml
+      - src/pr_reviewer/__main__.py
+    page: content/docs/contributing/_index.md
+    source_hash: 29b306c37d088097060466ceb61b3d9f7771bcb3307d81fada8b5e42465d8a01
+    status: documented
+  - id: plugins
+    name: Plugins
+    sources:
+      - src/pr_reviewer/plugins/interfaces.py
+      - src/pr_reviewer/plugins/loader.py
+      - src/pr_reviewer/plugins/external.py
+    page: content/docs/contributing/plugins.md
+    source_hash: 83270a1a326571514f3d82e22e0c391ce2da3cf3a0b76d030e4047a8fd81105c
+    status: documented
+  - id: preview-environments
+    name: Preview environments to click around in
+    sources: []
+    page: null
+    source_hash: null
+    status: uncertain
+    notes: Planned in docs/PLAN.md, not built. Not mentioned in the docs.

@@ -1,0 +1,93 @@
+---
+title: Running your app
+description: Tell the reviewer how your app starts, and it tests its fixes, takes pictures and tries the change out.
+weight: 4
+---
+
+With a file called `.reviewer.yml` in the repository, the reviewer starts your app for each pull request. That is what gives you:
+
+- **fixes that are tested** with your own tests before they are pushed;
+- **pictures** of the pages that a change makes look different;
+- **a browser session**, in which the agent uses the change like a user would;
+- **better reviews**, because the agent can check a suspicion on the running app.
+
+Each sandbox has Docker and Docker Compose, so an app with several containers is fine.
+
+## Have the file written for you
+
+{{% steps %}}
+
+### Ask for it
+
+Comment on any pull request:
+
+```text
+/reviewer init
+```
+
+Or open the repository in the reviewer, and press **Write the file for me** under **Running the app**.
+
+### Wait
+
+The agent works out how your app runs and writes the file. The reviewer then tries it on a fresh machine. This can take half an hour.
+
+### Merge the pull request
+
+Once the app starts, the reviewer opens a pull request that adds the file and says what works. If it can't get that far, it says what is missing, for example a [variable](variables/).
+
+{{% /steps %}}
+
+## Or write it yourself
+
+This is a file for a web app with a database in Docker Compose:
+
+```yaml {filename=".reviewer.yml"}
+environment:
+  compose: docker-compose.yml
+  setup:                     # slow, and the same for every pull request
+    - docker compose build
+    - docker compose up -d --wait db
+    - docker compose run --rm web ./seed
+  cache:                     # when to run setup again
+    key_files: [docker-compose.yml, Dockerfile, "**/*.lock"]
+    max_age: 7d
+  before_snapshot: docker compose stop
+  start:                     # for each pull request, on its own code
+    - docker compose build
+    - docker compose up -d
+  ready: { url: "http://localhost:8000/healthz", timeout: 120 }
+  test: docker compose run --rm --build web pytest -q
+  resources: { cpu: 4, memory_gb: 8 }
+
+preview:
+  port: 8000
+  screenshots:
+    login: { url: /login, fill: { "[name=user]": demo, "[name=password]": demo }, submit: button }
+    routes: ["/", "/settings"]
+```
+
+Everything is optional. [`.reviewer.yml`](../reference/reviewer-yml/) explains each setting.
+
+## Slow setup, once
+
+Builds and seeding a database can take many minutes. So `setup` runs once, on the base branch, and the reviewer keeps a snapshot of the whole machine. Each pull request starts from that.
+
+{{< snapshot >}}
+
+The first pull request waits for the snapshot. Later, when a key file changes or the snapshot gets old, a new one is made in the background, and the old one stays in use until then.
+
+Stop your databases in `before_snapshot`, so that their files are complete.
+
+The repository's page shows whether setup worked. You can have it run again there.
+
+{{< pic name="repo-app" alt="Running the app on a repository's page: set up and ready to start, made 5 hours ago in 274 seconds" >}}
+
+## Pictures of your pages
+
+List pages under `preview.screenshots.routes`. The reviewer opens each with and without the change. Pages that look different are shown side by side in a comment and on the report.
+
+If people have to sign in, say how under `login`. Use a test account, and put its password in a [variable](variables/).
+
+## When the app doesn't start
+
+The pull request gets a comment that says why, with the end of the output, and whether the app starts without the change. The review goes on without the app.

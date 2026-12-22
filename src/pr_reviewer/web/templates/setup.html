@@ -4,7 +4,7 @@
 {% macro input(field) %}
 <label class="field"><span>{{ field.label }}</span>
 <input name="{{ field.name }}" type="{{ 'password' if field.secret else 'text' }}" autocomplete="off"{% if field.required %} required{% endif %}>
-{% if field.help or field.help_url %}<small>{{ field.help }}
+{% if field.help or field.help_url %}<small>{{ field.help|inline }}
 {% if field.help_url %}<a href="{{ field.help_url }}" rel="noreferrer" target="_blank">Where?</a>{% endif %}</small>{% endif %}</label>
 {% endmacro %}
 {% block main %}

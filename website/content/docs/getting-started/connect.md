@@ -1,0 +1,84 @@
+---
+title: Connect your accounts
+description: Create the GitHub App, give the reviewer a place to run code, and give it Claude.
+weight: 3
+---
+
+Open **Connections** in the reviewer. It has a form for each of the three accounts. What you enter is encrypted before it is stored, and never shown again.
+
+{{< pic name="connections" alt="The Connections page before anything is connected, with forms for the GitHub App and the Railway token" >}}
+
+## GitHub
+
+The reviewer works as a GitHub App of your own. You don't have to fill in permissions or webhooks: the reviewer sends them along.
+
+{{% steps %}}
+
+### Say who will own it
+
+Enter the name of the **organization** that owns your repositories. For repositories on your personal account, leave it empty. The App is private, so it can only be installed on the account that owns it.
+
+Press **Continue**, and again on the next page to go to GitHub.
+
+### Create it on GitHub
+
+GitHub asks for a name. App names are unique across GitHub, so add your own, such as `acme-reviewer`. Comments will come from that name. Press **Create GitHub App**, and you are sent back to the reviewer.
+
+### Install it
+
+Follow **Next step** to GitHub, and choose the repositories it may use. You can choose all of them: the reviewer leaves each alone until you switch it on.
+
+{{% /steps %}}
+
+Connections now shows the App's name:
+
+{{< pic name="connected" alt="The Connections page showing that the GitHub App acme-reviewer is connected" >}}
+
+[GitHub permissions](../../reference/github-app/) lists what the App may do, and why.
+
+## Railway
+
+The reviewer needs a token to start sandboxes.
+
+{{% steps %}}
+
+### Create the token
+
+In the [Railway dashboard](https://railway.com/dashboard), open your project, then **Settings** → **Tokens**. Create a token for the **`sandboxes`** environment.
+
+{{< callout type="warning" >}}
+Not for `production`. Sandboxes are created in the environment that the token belongs to, and can reach what runs there.
+{{< /callout >}}
+
+### Save it
+
+Paste it under **Sandboxes** and press **Save**.
+
+{{% /steps %}}
+
+## Claude
+
+{{< pic name="connections-claude" alt="The part of the Connections page for the agent: a long-lived token or an API key, and the model" >}}
+
+Fill in one of the two:
+
+{{< tabs >}}
+{{< tab name="Subscription" >}}
+On your computer, run:
+
+```sh
+claude setup-token
+```
+
+It opens your browser, and then prints a long-lived token. Paste that under **Long-lived token**. Reviews count towards your subscription's limits.
+{{< /tab >}}
+{{< tab name="API key" >}}
+Create a key in the [Claude Console](https://platform.claude.com/settings/keys) and paste it under **API key**. You pay for what is used. A key of its own makes that easy to follow.
+{{< /tab >}}
+{{< /tabs >}}
+
+If you save both, the long-lived token is used.
+
+Leave **Model** empty for Claude Opus 5.6, or enter another one, such as `sonnet`, which costs about half and misses a little more.
+
+Everything is connected. Next, [get a first review](../first-review/).

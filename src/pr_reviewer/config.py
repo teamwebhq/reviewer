@@ -21,7 +21,6 @@ class Settings(BaseSettings):
     agent: str = "fake"
     store: str = "disk"
 
-    secret_key: str = "dev-only-secret-key"
     encryption_key: str = DEV_ENCRYPTION_KEY
 
     # Where this deployment is reached from outside. Defaults to the address of the request.

@@ -1,0 +1,60 @@
+# HUGO_BASEURL overrides this, for example for a copy of the site somewhere else.
+baseURL: "https://pr-reviewer-docs.up.railway.app/"
+title: PR Reviewer
+locale: en-us
+enableGitInfo: false
+enableRobotsTXT: true
+
+module:
+  imports:
+    - path: github.com/imfing/hextra
+
+markup:
+  goldmark:
+    renderer:
+      unsafe: true # the landing page is HTML
+  highlight:
+    noClasses: false
+
+outputs:
+  home: [html, llms]
+  page: [html, markdown]
+  section: [html, markdown]
+
+disableKinds: [taxonomy, term, rss]
+
+params:
+  description: A self-hosted pull request reviewer that runs your app, shows you what changed, and fixes what you tell it to.
+  navbar:
+    displayTitle: true
+    displayLogo: true
+    logo:
+      path: images/logo.svg
+      dark: images/logo-dark.svg
+      width: 24
+      height: 24
+  footer:
+    enable: true
+    displayCopyright: false
+    displayPoweredBy: false
+  theme:
+    default: system
+    displayToggle: true
+  page:
+    width: normal
+  search:
+    enable: true
+    type: flexsearch
+    flexsearch:
+      index: content
+  editURL:
+    enable: true
+    base: "https://github.com/teamwebhq/reviewer/edit/main/website/content"
+
+# Only the bar at the top. The sidebar comes from the folders in content/ and the weights in there.
+menu:
+  main:
+    - { name: Docs, pageRef: /docs, weight: 1 }
+    - { name: Install, pageRef: /docs/getting-started, weight: 2 }
+    - { name: Search, weight: 3, params: { type: search } }
+    - { name: GitHub, url: "https://github.com/teamwebhq/reviewer", weight: 4, params: { icon: github } }

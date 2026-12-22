@@ -1,0 +1,16 @@
+{{- /* A picture of the web UI, in the reader's colour scheme: {{< pic name="report-top" alt="…" caption="…" >}}
+       Files: assets/images/<name>-light.webp and, if there is one, <name>-dark.webp. */ -}}
+{{- $name := .Get "name" -}}
+{{- $alt := .Get "alt" -}}
+{{- if not $alt }}{{ errorf "pic %s has no alt: %s" $name .Position }}{{ end -}}
+{{- $light := resources.Get (printf "images/%s-light.webp" $name) -}}
+{{- if not $light }}{{ errorf "no picture %s: %s" $name .Position }}{{ end -}}
+{{- $dark := resources.Get (printf "images/%s-dark.webp" $name) -}}
+{{- $loading := cond (eq (.Get "eager") "true") "eager" "lazy" -}}
+<figure class="pic {{ .Get "class" }}">
+  <a class="{{ if $dark }}for-light{{ end }}" href="{{ $light.RelPermalink }}" aria-label="Open the picture: {{ $alt }}"><img src="{{ $light.RelPermalink }}" alt="{{ $alt }}" width="{{ div $light.Width 2 }}" height="{{ div $light.Height 2 }}" loading="{{ $loading }}"></a>
+  {{- with $dark }}
+  <a class="for-dark" href="{{ .RelPermalink }}" aria-label="Open the picture: {{ $alt }}"><img src="{{ .RelPermalink }}" alt="{{ $alt }}" width="{{ div .Width 2 }}" height="{{ div .Height 2 }}" loading="{{ $loading }}"></a>
+  {{- end }}
+  {{- with .Get "caption" }}<figcaption>{{ . | markdownify }}</figcaption>{{ end }}
+</figure>
