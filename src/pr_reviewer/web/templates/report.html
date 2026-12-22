@@ -91,6 +91,10 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 .again { display: flex; flex-wrap: wrap; gap: .6rem; margin: .9rem 0 1.25rem; max-width: 42rem; }
 .again input, .ask input { flex: 1; width: auto !important; min-width: min(100%, 13rem); }
 .ask { position: sticky; bottom: 1rem; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .9rem; margin-top: 2rem; padding: .75rem 1rem; background: var(--panel); border: 1px solid var(--control); border-radius: 10px; box-shadow: 0 8px 28px -10px light-dark(#1c211f55, #000a); }
+.ask input, .ask button, .again input, .again button { min-height: 2.75rem; font-size: 1rem; font-weight: 550; }
+.ask input, .again input { font-weight: 400; }
+.ask button:not(.plain), .again button { padding: .5rem 1.05rem; }
+.agent button { font-weight: 550; }
 .ask strong { font-variant-numeric: tabular-nums; }
 .box { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #101211; color: #e7eae8; }
 .box[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
