@@ -1,0 +1,347 @@
+"""Writes a repository's first `.reviewer.yml`, tries it out, and proposes it."""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+from uuid import uuid4
+
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pr_reviewer.domain import (
+    AgentTask,
+    AgentTaskKind,
+    BranchTip,
+    Patch,
+    PullRequest,
+    PullRequestRef,
+    RepoRef,
+)
+from pr_reviewer.environment import SETUP_TIMEOUT_S, TEST_TIMEOUT_S, App, Environments, tail
+from pr_reviewer.jobs import JobQueue
+from pr_reviewer.plugin_settings import PluginSettings
+from pr_reviewer.plugins.interfaces import PluginError
+from pr_reviewer.plugins.loader import Plugins
+from pr_reviewer.repo_config import FILE, InvalidConfig, parse
+from pr_reviewer.screenshots import take
+from pr_reviewer.workspace import IDENTITY, WORKDIR
+
+log = logging.getLogger(__name__)
+JOB = "init"
+WORKING, PROPOSED, FAILED = "working", "proposed", "failed"
+TRIES = 3
+AGENT_TIMEOUT_S = 5400  # it has to build the app, too
+
+PROMPT = f"""\
+This repository is checked out in the current directory. A tool that reviews its pull requests can
+run its app, if the file `{FILE}` in its root says how. Write that file. It doesn't exist yet.
+
+Here is one with everything in it. Every part is optional, and unknown keys are errors:
+
+```yaml
+environment:
+  compose: docker-compose.yml     # only used to show logs when the app doesn't start
+  env_file: .env                  # the app's variables are written here, if it reads such a file
+  setup:                          # slow, and the same for every pull request
+    - docker compose build
+    - docker compose up -d --wait db
+    - docker compose run --rm web ./seed
+  cache:                          # setup runs again when one of these files changes
+    key_files: [docker-compose.yml, Dockerfile, "**/*.lock"]
+    max_age: 7d
+  before_snapshot: docker compose stop
+  start:                          # for each pull request, on its own code
+    - docker compose build
+    - docker compose up -d
+  ready: {{ url: "http://localhost:8000/healthz", timeout: 120 }}
+  test: docker compose run --rm --build web pytest -q
+  resources: {{ cpu: 4, memory_gb: 8 }}
+
+preview:
+  port: 8000
+  screenshots:
+    login: {{ url: /login, fill: {{ "[name=user]": "demo" }}, submit: "button" }}
+    routes: ["/", "/settings"]
+```
+
+How it is used:
+
+- Commands run in the root of a fresh checkout, on a Linux machine with Docker, git and Node, as
+  you have it here. Each starts in a new shell, and must end by itself: start servers in the
+  background, in a way that survives the command.
+- `setup` runs once on the main branch, followed by `before_snapshot`. The disk is kept, but no
+  processes. Then, for every pull request, its code is checked out over that and `start` runs. So
+  put databases, their test data and dependencies in `setup`, and stop databases cleanly in
+  `before_snapshot`. `start` must get the pull request's code running, and apply its migrations.
+- `ready.url` has to answer with a success, without signing in.
+- `test` must test the code that is checked out. If an image contains the code, it has to be built
+  again. Leave tests out that need the internet or real accounts.
+- If several Compose services share an image, let only one of them build it.
+- `routes` are up to 8 pages that show most of the app, the same on every visit. `fill` maps CSS
+  selectors to what to type. Only use an account that the repository itself creates for
+  development or tests. If the app has no such data, leave the login out.
+- The commands get the app's variables as environment variables. Never write a secret into the
+  file. In `fill`, `"$NAME"` stands for the value of a variable.
+
+Use what the repository already has: its Compose files, scripts, CI workflows and documentation.
+Prefer the way its developers start it. Leave out what it doesn't need. Explain in short comments
+what isn't obvious.
+
+Work it out by doing it: run every command that you put in the file, in that order, and check that
+the app answers. Change no other file of the repository. If it can't work without such a change,
+say which one.
+"""
+
+AGAIN = """
+
+You wrote the file already; it is there. I ran it on a fresh machine, and this went wrong:
+
+{problem}
+
+<output>
+{output}
+</output>
+
+Find out why and repair the file. If the file isn't to blame, for example because the tests fail
+in the repository itself, leave it as it is and explain that.
+"""
+
+
+class Needed(BaseModel):
+    name: str = Field(description="Name of the environment variable")
+    why: str = Field(description="What it is for, in a few words")
+
+
+class Draft(BaseModel):
+    written: bool = Field(
+        description="Whether you wrote the file. False if there is no app to run and no test"
+    )
+    explanation: str = Field(
+        description="Two to four plain sentences for the repository's developers: how the file "
+        "starts and tests the app, what you left out and why, or why it can't be done"
+    )
+    variables: list[Needed] = Field(
+        default=[],
+        description="Variables that the app needs and that somebody has to give a value, because "
+        "the repository has no usable default. Leave out those that are only nice to have",
+    )
+
+
+@dataclass
+class Trial:
+    """What happened when we ran the file ourselves."""
+
+    works: list[str] = field(default_factory=list)
+    problem: str = ""
+    output: str = ""
+    starts: bool = False
+
+
+class CannotDraft(Exception):
+    """With a reason for people."""
+
+
+def _seconds(since: float) -> str:
+    return f"{round(time.monotonic() - since)} seconds"
+
+
+class Onboarding:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        plugins: Plugins,
+        public_url: str | None = None,
+        saved: PluginSettings | None = None,
+    ) -> None:
+        self._plugins = plugins
+        self._environments = Environments(sessions, plugins, saved)
+        self._queue = JobQueue(sessions)  # only to add to it
+        self._public_url = (public_url or "").rstrip("/")
+
+    async def begin(self, repo: RepoRef, asked_on: PullRequestRef | None = None) -> None:
+        key = f"{JOB}:{repo.forge}:{repo.full_name}".lower()
+        payload = {
+            "repo": repo.model_dump(mode="json"),
+            "asked_on": asked_on.model_dump(mode="json") if asked_on else None,
+        }
+        await self._environments.set_draft(repo, WORKING)
+        await self._queue.enqueue(JOB, payload, concurrency_key=key, dedupe_key=key, max_attempts=1)
+
+    async def run(self, repo: RepoRef, asked_on: PullRequestRef | None) -> None:
+        url = None
+        try:
+            url, text = await self._propose(repo)
+            state = PROPOSED
+        except CannotDraft as exc:
+            state, text = FAILED, str(exc)
+        except Exception:
+            log.exception("could not write a %s for %s", FILE, repo.full_name)
+            state = FAILED
+            text = "Something went wrong on my side. The reviewer's log has the details."
+        await self._environments.set_draft(repo, state, text, url)
+        if asked_on:
+            said = f"I proposed a `{FILE}`: {url}" if url else f"No `{FILE}` yet. {text}"
+            await self._plugins.forge.comment(asked_on, said)
+
+    async def _propose(self, repo: RepoRef) -> tuple[str, str]:
+        """Returns the address of the pull request, and what to say about it."""
+        tip = await self._plugins.forge.default_branch(repo)
+        # Workspaces are made for pull requests. This one would change nothing.
+        pr = PullRequest(
+            ref=PullRequestRef(repo=repo, number=0),
+            title=f"Add {FILE}",
+            author="reviewer",
+            head_sha=tip.sha,
+            head_branch=tip.name,
+            base_sha=tip.sha,
+            base_branch=tip.name,
+        )
+        async with self._environments.blank(pr) as app:
+            code, _ = await app.space.attempt(f"test ! -e {FILE}")
+            if code != 0:
+                raise CannotDraft(f"`{tip.name}` has a `{FILE}` already.")
+            draft, trial = await self._write(app, pr)
+            patch = await self._patch(app, tip)
+        ref = await self._plugins.forge.propose(
+            tip,
+            branch=f"reviewer/run-the-app-{uuid4().hex[:6]}",
+            patch=patch,
+            title=f"Add {FILE}, so that pull requests can be tried out",
+            body=self._body(repo, draft, trial),
+        )
+        url = (await self._plugins.forge.get_pull_request(ref)).url or f"#{ref.number}"
+        return url, draft.explanation
+
+    async def _write(self, app: App, pr: PullRequest) -> tuple[Draft, Trial]:
+        """Have the agent write the file, and run it ourselves on a machine that the agent hasn't
+        touched, until it works or the agent has nothing left to change."""
+        again, before, tries, trial = "", "", 0, Trial()
+        while True:
+            draft = await self._ask(app, PROMPT + app.about_variables() + again)
+            if not draft.written:
+                raise CannotDraft(draft.explanation)
+            try:
+                text = (await app.space.read_file(f"{WORKDIR}/{FILE}")).decode()
+            except PluginError, UnicodeDecodeError:
+                raise CannotDraft("The agent said that it wrote the file, but didn't.") from None
+            if text != before:
+                tries += 1
+                trial = await self._try(pr, text)
+                log.info("%s: try %d: %s", pr.ref.repo.full_name, tries, trial.problem or "works")
+            if not trial.problem or text == before or tries == TRIES:
+                break
+            before = text
+            again = AGAIN.format(problem=trial.problem, output=trial.output or "(none)")
+        if not trial.starts:
+            raise CannotDraft(self._why_not(pr.ref.repo, draft, trial))
+        return draft, trial
+
+    async def _ask(self, app: App, prompt: str) -> Draft:
+        result = await app.space.run_agent(
+            AgentTask(
+                kind=AgentTaskKind.CONFIGURE,
+                workdir=WORKDIR,
+                prompt=prompt,
+                output_schema=Draft.model_json_schema(),
+                allow_edits=True,
+                timeout_s=AGENT_TIMEOUT_S,
+            )
+        )
+        if not result.ok or result.output is None:
+            raise PluginError(result.error or "the agent failed")
+        try:
+            return Draft.model_validate(result.output)
+        except ValidationError as exc:
+            raise PluginError(f"the agent's answer doesn't fit the schema: {exc}") from exc
+
+    async def _try(self, pr: PullRequest, text: str) -> Trial:
+        trial = Trial()
+        try:
+            config = parse(text)
+        except InvalidConfig as exc:
+            trial.problem = f"The file isn't valid: {exc}"
+            return trial
+        env = config.app
+        if env is None:
+            trial.problem = "The file has no setup, start or test commands."
+            return trial
+        async with self._environments.blank(pr, config) as app:
+            await app.space.write_file(f"{WORKDIR}/{FILE}", text.encode())
+            began = time.monotonic()
+            ready = await app.set_up()
+            if ready and (failed := await app.run(env.before_snapshot, SETUP_TIMEOUT_S)):
+                app.fail_setup(f"`{failed}` failed after the setup", app.output)
+                ready = False
+            if ready and env.setup:
+                trial.works.append(f"Setup works, and took {_seconds(began)}.")
+            began = time.monotonic()
+            if not ready or not await app.start():
+                trial.problem, trial.output = f"{app.problem}.", app.output
+                return trial
+            trial.starts = True
+            if env.ready:
+                trial.works.append(f"The app starts and answers, after {_seconds(began)}.")
+            elif env.start:
+                trial.works.append("The start commands succeed.")
+            await self._try_pages(app, trial)
+            if env.test:
+                code, output = await app.space.attempt(env.test, timeout_s=TEST_TIMEOUT_S)
+                if code == 0:
+                    trial.works.append("The tests pass.")
+                else:
+                    trial.problem = f"The tests fail. {trial.problem}".strip()
+                    trial.output = tail(output)
+        return trial
+
+    async def _try_pages(self, app: App, trial: Trial) -> None:
+        if not app.config.routes:
+            return
+        shots = await take(app.space, app.config, "trial")
+        good = [r for r in app.config.routes if r in shots and shots[r].status < 400]
+        if good:
+            trial.works.append(f"Pictures can be taken of {', '.join(f'`{r}`' for r in good)}.")
+        if bad := [r for r in app.config.routes if r not in good]:
+            said = [f"{r} answers {shots[r].status}" if r in shots else r for r in bad]
+            trial.problem = f"No picture could be taken of: {', '.join(said)}."
+
+    async def _patch(self, app: App, tip: BranchTip) -> Patch:
+        """Only the file, whatever else the agent left behind."""
+        message = f"Add {FILE}\n\nIt says how to start and test the app for reviews."
+        await app.space.write_file("message", message.encode())
+        await app.space.execute(
+            f"cd {WORKDIR} && cp {FILE} ../draft && git reset -q --hard {tip.sha} && "
+            f"cp ../draft {FILE} && git add -f {FILE} && "
+            f"git {IDENTITY} commit -q --no-verify --no-gpg-sign -F ../message && "
+            "git format-patch -1 --binary --stdout >../patch"
+        )
+        mbox = (await app.space.read_file("patch")).decode(errors="surrogateescape")
+        if name := await app.space.leaks(mbox, tip.sha):
+            raise CannotDraft(f"The file would contain the value of the variable `{name}`.")
+        return Patch(message=message, mbox=mbox)
+
+    def _needed(self, repo: RepoRef, draft: Draft) -> str:
+        if not draft.variables:
+            return ""
+        page = "its page in the reviewer, under Variables"
+        if self._public_url:
+            page = f"[{page}]({self._public_url}/repos/{repo.full_name}#variables)"
+        listed = "\n".join(f"- `{v.name}`: {v.why}" for v in draft.variables)
+        return f"It needs these variables. Set them on {page}, for test accounts only:\n\n{listed}"
+
+    def _why_not(self, repo: RepoRef, draft: Draft, trial: Trial) -> str:
+        parts = [f"The app doesn't start with what I tried. {trial.problem}", draft.explanation]
+        return "\n\n".join(p for p in [*parts, self._needed(repo, draft)] if p)
+
+    def _body(self, repo: RepoRef, draft: Draft, trial: Trial) -> str:
+        works = "\n".join(f"- {line}" for line in trial.works)
+        parts = [
+            draft.explanation,
+            f"I ran this file on a fresh machine:\n\n{works}" if works else "",
+            f"What doesn't work yet: {trial.problem}" if trial.problem else "",
+            self._needed(repo, draft),
+            "Once this is merged, I start the app for every pull request, test my fixes before I "
+            "push them, and show what changes on the pages.",
+        ]
+        return "\n\n".join(p for p in parts if p)

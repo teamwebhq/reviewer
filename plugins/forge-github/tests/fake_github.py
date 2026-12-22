@@ -17,6 +17,7 @@ BOT = {"login": "test-reviewer[bot]", "id": 99, "type": "Bot"}
 
 class FakeGitHub:
     def __init__(self) -> None:
+        self.opened: list[Any] = []
         self.ids = itertools.count(1000)
         self.requests: list[tuple[str, str, Any]] = []
         self.files = [{"filename": "app.py", "patch": PATCH}, {"filename": "logo.png"}]
@@ -100,6 +101,13 @@ class FakeGitHub:
                 "head": {"sha": self.head_sha, "ref": "feature", "repo": self.head_repo},
                 "base": {"sha": "b" * 40, "ref": "main", "repo": {"id": 1}},
             }
+        if is_("GET", repo):
+            return 200, {"default_branch": "main"}
+        if is_("GET", f"{repo}/branches/main"):
+            return 200, {"commit": {"sha": self.head_sha}}
+        if is_("POST", f"{repo}/pulls"):
+            self.opened.append(body)
+            return 201, {"number": 151}
         if is_("GET", f"{repo}/pulls"):
             return 200, page([{"number": n} for n in range(1, 151)])
         if is_("GET", f"{repo}/pulls/1/files"):

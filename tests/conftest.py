@@ -14,6 +14,7 @@ from pr_reviewer.domain import (
     AgentResult,
     AgentTask,
     AgentUsage,
+    BranchTip,
     CloneCredentials,
     PullRequest,
     PullRequestRef,
@@ -54,6 +55,9 @@ class LocalForge(FakeForge):
     async def clone_credentials(self, repo: RepoRef, *, write: bool = False) -> CloneCredentials:
         assert not write
         return CloneCredentials(url=f"file://{self.path}")
+
+    async def default_branch(self, repo: RepoRef) -> BranchTip:
+        return BranchTip(repo=repo, name="main", sha=git(self.path, "rev-parse", "main"))
 
 
 USAGE = AgentUsage(input_tokens=10, output_tokens=1, cost_usd=0.5, model="fake-1")

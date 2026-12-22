@@ -14,6 +14,7 @@ from typing import Any, Protocol, runtime_checkable
 from pr_reviewer.domain import (
     AgentResult,
     AgentTask,
+    BranchTip,
     CheckStatus,
     CloneCredentials,
     CommentRef,
@@ -165,6 +166,14 @@ class Forge(Plugin, Protocol):
     async def push_merge(self, pr: PullRequest, merge: Merge) -> CommitRef:
         """Add a merge commit with `pr.head_sha` and the base commit as its parents. Raises like
         `push`."""
+        ...
+
+    async def default_branch(self, repo: RepoRef) -> BranchTip: ...
+
+    async def propose(
+        self, base: BranchTip, *, branch: str, patch: Patch, title: str, body: str
+    ) -> PullRequestRef:
+        """Commit a patch on top of `base` to a new branch, and open a pull request for it."""
         ...
 
     async def mergeability(self, pr: PullRequestRef) -> Mergeability: ...

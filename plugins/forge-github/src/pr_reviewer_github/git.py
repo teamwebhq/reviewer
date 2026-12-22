@@ -130,8 +130,10 @@ async def push_patches(
     expected_head: str,
     patches: list[Patch],
     author: Identity,
+    new_branch: str | None = None,
 ) -> list[str]:
-    """Commit each patch on top of `expected_head` and push. Returns the new commits."""
+    """Commit each patch on top of `expected_head` and push, to a new branch if one is given.
+    Returns the new commits."""
     if not patches:
         raise PluginError("nothing to push")
     async with _clone(url, token, branch, expected_head, author) as git:
@@ -146,7 +148,7 @@ async def push_patches(
             tree = await git("write-tree", "--missing-ok")
             args = ("commit-tree", tree, "-p", commits[-1], "-F", "-")
             commits.append(await git(*args, stdin=patch.message))
-        await _push(git, commits[-1], branch)
+        await _push(git, commits[-1], new_branch or branch)
         return commits[1:]
 
 

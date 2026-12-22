@@ -22,6 +22,7 @@ from pr_reviewer.explain import Explainer
 from pr_reviewer.findings import Findings
 from pr_reviewer.fixes import MAX_AUTOMATIC_PER_PR, MAX_ROUNDS, Fixer
 from pr_reviewer.jobs import JobQueue
+from pr_reviewer.onboarding import Onboarding
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.replies import Replier
@@ -95,6 +96,7 @@ class App:
             Environments(sessions, plugins, saved),
             Explainer(sessions, plugins, saved),
             Cleanup(sessions, plugins),
+            Onboarding(sessions, plugins),
         )  # type: ignore[arg-type]
 
     async def configure(self, **settings) -> None:

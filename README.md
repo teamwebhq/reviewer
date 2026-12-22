@@ -66,6 +66,10 @@ No repository is reviewed until you switch it on, even if the GitHub App has acc
 
 Your sign-in lasts 30 days. Changing `SETUP_TOKEN` signs everyone out. Anyone with the token can change every setting.
 
+### How thorough it is
+
+One look at a change never finds everything, so each review looks again, up to three times, until a look finds nothing new worth showing. Reviews use Claude Opus 5.6 unless you choose another model under **Connections**. The report says which model did the latest review, and its log says it for each one. On a small pull request a review takes one to three minutes and uses $0.40 to $1.00 worth of tokens at API prices. A smaller model such as `sonnet` costs about half, and misses a little more.
+
 ### Replying to a comment
 
 Reply in the comment's thread, in your own words:
@@ -93,7 +97,9 @@ What it finds in its own commits it sorts out without asking, even where you lef
 
 ### Running your app
 
-Add a `.reviewer.yml` to the repository, and the reviewer starts the app for each pull request:
+With a `.reviewer.yml` in the repository, the reviewer starts the app for each pull request. You don't have to write it yourself: comment `/reviewer init` on any pull request, or press **Write the file for me** on the repository's page. The agent works out how the app runs, and the reviewer tries the result on a fresh machine. Once the app starts, it opens a pull request that adds the file and says what works. If it can't get that far, it says what is missing, for example a variable.
+
+The file looks like this:
 
 ```yaml
 environment:
@@ -178,6 +184,7 @@ Comment on the pull request itself. You need push access to the repository.
 |---|---|
 | `/reviewer review` | review the current commit again |
 | `/reviewer fix` | fix the open findings, at most 10 at a time |
+| `/reviewer init` | write a `.reviewer.yml`, try it out, and propose it in a pull request |
 | `/reviewer resolve [how]` | resolve merge conflicts, with a hint if you like |
 
 ### Reviewing a pull request by hand

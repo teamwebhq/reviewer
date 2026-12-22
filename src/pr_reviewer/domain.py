@@ -35,6 +35,12 @@ class RepoInfo(_Model):
     private: bool = False
 
 
+class BranchTip(_Model):
+    repo: RepoRef
+    name: str
+    sha: str
+
+
 class PullRequestRef(_Model):
     repo: RepoRef
     number: int
@@ -184,6 +190,7 @@ class AgentTaskKind(StrEnum):
     FIX = "fix"
     RESOLVE_CONFLICTS = "resolve_conflicts"
     WALKTHROUGH = "walkthrough"
+    CONFIGURE = "configure"  # write the file that says how to run the app
     EXPLORE = "explore"  # try out the running app with a browser
 
 

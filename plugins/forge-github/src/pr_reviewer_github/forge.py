@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 import httpx
 
 from pr_reviewer.domain import (
+    BranchTip,
     CheckState,
     CheckStatus,
     CloneCredentials,
@@ -528,13 +529,33 @@ class GitHubForge:
                 f"{repo.full_name}#{pr.ref.number} comes from a fork, which a GitHub App "
                 "can't push to"
             )
+        return await self._push_to(BranchTip(repo=repo, name=pr.head_branch, sha=pr.head_sha))
+
+    async def _push_to(self, tip: BranchTip) -> dict[str, Any]:
         return {
-            "url": self._git_url(repo),
-            "token": (await self._token(repo, "write"))["token"],
-            "branch": pr.head_branch,
-            "expected_head": pr.head_sha,
-            "author": await self._author(repo),
+            "url": self._git_url(tip.repo),
+            "token": (await self._token(tip.repo, "write"))["token"],
+            "branch": tip.name,
+            "expected_head": tip.sha,
+            "author": await self._author(tip.repo),
         }
+
+    async def default_branch(self, repo: RepoRef) -> BranchTip:
+        name = (await self._api.repo(repo, "GET", ""))["default_branch"]
+        branch = await self._api.repo(repo, "GET", f"/branches/{quote(name)}")
+        return BranchTip(repo=repo, name=name, sha=branch["commit"]["sha"])
+
+    async def propose(
+        self, base: BranchTip, *, branch: str, patch: Patch, title: str, body: str
+    ) -> PullRequestRef:
+        await push_patches(**await self._push_to(base), patches=[patch], new_branch=branch)
+        opened = await self._api.repo(
+            base.repo,
+            "POST",
+            "/pulls",
+            json={"title": title, "head": branch, "base": base.name, "body": clip(body)},
+        )
+        return PullRequestRef(repo=base.repo, number=opened["number"])
 
     async def push(self, pr: PullRequest, patches: list[Patch]) -> list[CommitRef]:
         shas = await push_patches(**await self._push_arguments(pr), patches=patches)

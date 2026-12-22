@@ -204,13 +204,16 @@ class App:
             text += f"\n<output>\n{self.output}\n</output>\n" if self.output else ""
         if env.test:
             text += f"\nRun the tests with `{env.test}`.\n"
-        if self.space.variables:
-            text += (
-                f"\nThe app's variables ({', '.join(self.space.variables)}) are in "
-                f"`../{VARIABLES}`. Load them with `. ../{VARIABLES}` in the same command that "
-                "needs them. Never print their values or put them in a file or in your answer.\n"
-            )
-        return text + "\n"
+        return text + self.about_variables() + "\n"
+
+    def about_variables(self) -> str:
+        if not self.space.variables:
+            return ""
+        return (
+            f"\nThe app's variables ({', '.join(self.space.variables)}) are in "
+            f"`../{VARIABLES}`. Load them with `. ../{VARIABLES}` in the same command that "
+            "needs them. Never print their values or put them in a file or in your answer.\n"
+        )
 
 
 @dataclass(frozen=True)
@@ -245,6 +248,11 @@ class Environments:
             setattr(row, name, value)
         async with self._sessions.begin() as session:
             await session.merge(row)
+
+    async def set_draft(
+        self, repo: RepoRef, state: str, text: str = "", url: str | None = None
+    ) -> None:
+        await self._update(repo, draft={"state": state, "text": text, "url": url})
 
     async def build_again(self, repo: RepoRef) -> None:
         """Have the next pull request replace the snapshot. It stays in use until then."""
@@ -353,6 +361,17 @@ class Environments:
             yield app
         finally:
             await destroy(self._plugins, app.space.sandbox)
+
+    @asynccontextmanager
+    async def blank(self, pr: PullRequest, config: RepoConfig | None = None) -> AsyncIterator[App]:
+        """A new sandbox with only the checkout, of the size that the config asks for."""
+        config = config or RepoConfig()
+        resources = config.environment.resources if config.environment else Resources()
+        space = await self._boot(pr, None, resources)
+        try:
+            yield App(space, config)
+        finally:
+            await destroy(self._plugins, space.sandbox)
 
     async def _prepare(self, app: App, pr: PullRequest, *, prepared: bool) -> None:
         assert app.env

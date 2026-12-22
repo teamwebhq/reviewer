@@ -166,6 +166,8 @@ class EnvironmentRow(Base):
     snapshot_key: Mapped[str | None] = mapped_column(String(64))
     commit: Mapped[str | None] = mapped_column(String(64))
     resources: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    # Our own attempt at the file that says how to run it: {state, text, url}.
+    draft: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     built_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     build_seconds: Mapped[int | None]
     # The last build, if it failed. An older snapshot stays in use meanwhile.

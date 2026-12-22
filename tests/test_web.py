@@ -131,6 +131,12 @@ def test_switch_on_its_own_page(client: TestClient) -> None:
         assert f'aria-checked="{checked}"' in client.get(URL).text
 
 
+def test_asks_for_a_reviewer_yml(client: TestClient) -> None:
+    assert "Write the file for me" in client.get(URL).text
+    client.post(URL, data={"init": "1", "stay": "1"})
+    assert "The agent is writing the file" in client.get(URL).text
+
+
 def test_a_session_outlives_a_restart_but_not_a_new_token(
     client: TestClient, settings: Settings, plugins: Plugins
 ) -> None:

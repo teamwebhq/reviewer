@@ -19,6 +19,7 @@ from pr_reviewer.db.models import ReviewRow, utcnow
 from pr_reviewer.domain import RepoInfo, RepoRef
 from pr_reviewer.environment import Environments
 from pr_reviewer.findings import Findings
+from pr_reviewer.onboarding import Onboarding
 from pr_reviewer.plugin_settings import PluginSettings, SettingsError
 from pr_reviewer.plugins.interfaces import Forge, PluginError
 from pr_reviewer.plugins.loader import Plugins
@@ -81,6 +82,7 @@ class SettingsPages:
         self._store = store
         self._findings = Findings(sessions)
         self._environments = Environments(sessions, plugins)
+        self._onboarding = Onboarding(sessions, plugins)
         self._auth = auth
         self._repos: tuple[Forge, float, list[RepoInfo]] | None = None
 
@@ -233,6 +235,9 @@ class SettingsPages:
             return RedirectResponse(f"{self._repo_url(repo)}#learned", 303)
         if "build_again" in form:
             await self._environments.build_again(repo)
+            return RedirectResponse(f"{self._repo_url(repo)}#app", 303)
+        if "init" in form:
+            await self._onboarding.begin(repo)
             return RedirectResponse(f"{self._repo_url(repo)}#app", 303)
         if "remove_variable" in form:
             await self._variables.remove(repo, form["remove_variable"][0])

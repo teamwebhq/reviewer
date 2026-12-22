@@ -16,6 +16,7 @@ from pr_reviewer.explain import Explainer
 from pr_reviewer.findings import Findings
 from pr_reviewer.fixes import Fixer
 from pr_reviewer.jobs import JobQueue
+from pr_reviewer.onboarding import Onboarding
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.replies import Replier
 from pr_reviewer.review import MAX_LOOKS, Reviewer, ReviewFailed
@@ -167,6 +168,7 @@ async def test_events_lead_to_reviews(
         Environments(sessions, plugins),
         Explainer(sessions, plugins),
         Cleanup(sessions, plugins),
+        Onboarding(sessions, plugins),
     )
 
     async def deliver(event) -> int:

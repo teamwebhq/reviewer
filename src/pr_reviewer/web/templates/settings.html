@@ -171,7 +171,20 @@ every pull request, runs its tests before it pushes a fix, and shows what change
 <ul class="rows"><li><div>Set up and ready to start<small>Made {{ ago(app.built_at) }} from
 <code>{{ app.commit[:8] }}</code>, in {{ app.build_seconds }} seconds</small></div></li></ul>
 {% elif not app.error %}
-<p class="muted">Nothing has been set up yet. That happens with the next pull request, if the file is there.</p>
+{% set draft = app.draft or {"state": ""} %}
+{% if draft.state == "working" %}
+<p class="note">The agent is writing the file and trying it out. That can take half an hour. It opens a pull
+request when the app starts. <a href="">Look again</a></p>
+{% else %}
+{% if draft.state == "proposed" %}
+<div class="note"><strong><a href="{{ draft.url }}">The file is ready to be merged</a></strong>{{ draft.text | prose }}</div>
+{% elif draft.state == "failed" %}
+<div class="note bad" role="alert"><strong>The agent couldn't write a file that works.</strong>{{ draft.text | prose }}</div>
+{% endif %}
+<p class="muted">Nothing has been set up yet. That happens with the next pull request, if the file is there.
+If it isn't, the agent can work out how the app runs, try it, and open a pull request with the file.</p>
+<button class="change" form="repo-action" name="init" value="1">{{ "Try again" if draft.state == "failed" else "Write another one" if draft.state == "proposed" else "Write the file for me" }}</button>
+{% endif %}
 {% endif %}
 {% if app.snapshot or app.error %}
 {% if app.snapshot_key or app.failed_key %}

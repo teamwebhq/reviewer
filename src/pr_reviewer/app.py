@@ -17,7 +17,7 @@ from pr_reviewer.config import Settings
 from pr_reviewer.conflicts import Resolver
 from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
 from pr_reviewer.db.models import WebhookDelivery
-from pr_reviewer.domain import Permission, PullRequestRef
+from pr_reviewer.domain import Permission, PullRequestRef, RepoRef
 from pr_reviewer.environment import JOB, Environments
 from pr_reviewer.events import (
     BranchPushed,
@@ -29,6 +29,8 @@ from pr_reviewer.events import (
 from pr_reviewer.explain import Explainer
 from pr_reviewer.fixes import Fixer
 from pr_reviewer.jobs import JobQueue
+from pr_reviewer.onboarding import JOB as INIT_JOB
+from pr_reviewer.onboarding import Onboarding
 from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import PluginError, WebhookRejected
 from pr_reviewer.plugins.loader import KINDS, Plugins, load_all
@@ -72,6 +74,7 @@ def register_handlers(
     environments: Environments,
     explainer: Explainer,
     pictures: cleanup.Cleanup,
+    onboarding: Onboarding,
 ) -> None:
     async def enqueue_review(event: PullRequestChanged | CommandIssued, *, force: bool) -> None:
         key = _concurrency_key(event)
@@ -107,6 +110,8 @@ def register_handlers(
                 await enqueue_fixes(event.pr, None)
             case "resolve":
                 await enqueue_conflicts(event.pr, asked=True, hint=event.args)
+            case "init":
+                await onboarding.begin(event.pr.repo, event.pr)
 
     @queue.handler("forge_event")
     async def handle_forge_event(payload: dict[str, Any]) -> None:
@@ -187,6 +192,14 @@ def register_handlers(
             pr = await plugins.forge.get_pull_request(ref)
             await environments.refresh(pr)
 
+    @queue.handler(INIT_JOB)
+    async def handle_init(payload: dict[str, Any]) -> None:
+        asked_on = payload["asked_on"]
+        await onboarding.run(
+            RepoRef.model_validate(payload["repo"]),
+            PullRequestRef.model_validate(asked_on) if asked_on else None,
+        )
+
     @queue.handler(cleanup.JOB)
     async def handle_pictures(payload: dict[str, Any]) -> None:
         # First, so that a failure doesn't end the series.
@@ -236,6 +249,7 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
             Environments(sessions, loaded, store),
             Explainer(sessions, loaded, store),
             cleanup.Cleanup(sessions, loaded, settings.keep_pictures_days),
+            Onboarding(sessions, loaded, settings.public_url, store),
         )
         app.state.settings = settings
         app.state.sessions = sessions

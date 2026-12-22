@@ -26,6 +26,7 @@ from pydantic import TypeAdapter
 from pr_reviewer.domain import (
     AgentResult,
     AgentTask,
+    BranchTip,
     CheckStatus,
     CloneCredentials,
     CommentRef,
@@ -235,6 +236,7 @@ class FakeForge:
         self.acknowledged: list[CommentRef] = []
         self.resolved: set[ThreadRef] = set()
         self.pushes: list[tuple[PullRequestRef, list[Patch]]] = []
+        self.proposals: list[tuple[Patch, str]] = []
         self.merges: list[tuple[PullRequestRef, Merge]] = []
         self.statuses: list[tuple[PullRequestRef, CheckStatus]] = []
         self._ids = itertools.count(1)
@@ -356,6 +358,27 @@ class FakeForge:
     async def push_merge(self, pr: PullRequest, merge: Merge) -> CommitRef:
         self.merges.append((pr.ref, merge))
         return CommitRef(repo=pr.ref.repo, sha=hashlib.sha1(merge.diff.encode()).hexdigest())
+
+    async def default_branch(self, repo: RepoRef) -> BranchTip:
+        return BranchTip(repo=repo, name="main", sha="0" * 40)
+
+    async def propose(
+        self, base: BranchTip, *, branch: str, patch: Patch, title: str, body: str
+    ) -> PullRequestRef:
+        self.proposals.append((patch, body))
+        ref = PullRequestRef(repo=base.repo, number=1000 + len(self.proposals))
+        self.pull_requests[ref] = PullRequest(
+            ref=ref,
+            title=title,
+            body=body,
+            author="reviewer",
+            head_sha=hashlib.sha1(patch.mbox.encode()).hexdigest(),
+            head_branch=branch,
+            base_sha=base.sha,
+            base_branch=base.name,
+            url=f"https://forge.example/{base.repo.full_name}/{ref.number}",
+        )
+        return ref
 
     async def mergeability(self, pr: PullRequestRef) -> Mergeability:
         return self.mergeable.get(pr, Mergeability.MERGEABLE)

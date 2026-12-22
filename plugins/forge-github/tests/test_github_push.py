@@ -98,6 +98,20 @@ async def test_one_commit_per_patch(forge: GitHubForge, origin: Origin, pr: Pull
     git(origin.bare, "fsck", "--strict")
 
 
+async def test_propose(forge: GitHubForge, origin: Origin, pr: PullRequest, github) -> None:
+    github.head_sha = origin.head
+    tip = await forge.default_branch(pr.ref.repo)
+    assert (tip.name, tip.sha) == ("main", origin.head)
+    git(origin.work, "push", "-q", str(origin.bare), "feature:main")
+    origin.commit("Add it", {".reviewer.yml": "x\n"})
+    [patch] = origin.patches()
+    ref = await forge.propose(tip, branch="reviewer/new", patch=patch, title="T", body="B")
+    assert ref.number == 151
+    assert github.opened == [{"title": "T", "head": "reviewer/new", "base": "main", "body": "B"}]
+    assert git(origin.bare, "rev-parse", "reviewer/new~1") == origin.head
+    assert git(origin.bare, "rev-parse", "main") == origin.head
+
+
 async def test_merge(forge: GitHubForge, origin: Origin, pr: PullRequest) -> None:
     git(origin.work, "checkout", "-q", "-b", "main", "HEAD~1")
     origin.commit("base", {"app.py": "one\nthree\n", "docs/big.txt": "changed\n", "é.txt": "x\n"})
