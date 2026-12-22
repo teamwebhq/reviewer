@@ -189,7 +189,7 @@ The file is [`deploy/railway/railway.ts`](../deploy/railway/railway.ts), and the
 
 ## Repo config: `.reviewer.yml`
 
-**Built so far** (2026-12-21): `environment` except `key_command` and `variables`, and `preview.port` and `preview.screenshots` except `infer_from_diff` and `$VARIABLES`. The README describes how it works. The rest below is still a plan.
+**Built so far** (2026-12-22): `environment` except `key_command`, with `env_file` where this plan has `variables`, and `preview.port` and `preview.screenshots` except `infer_from_diff`. The README describes how it works. The rest below is still a plan.
 
 Everything is optional. The minimum for tier 0 is no file at all.
 
@@ -273,6 +273,8 @@ Generic, driven by the repo's own commands:
 How a repo seeds its data is entirely its own business. Slow seeding only affects how fresh the snapshot is, never how long a PR waits.
 
 ## Variables and secrets
+
+**Built so far** (2026-12-22): one set per repository, encrypted and write-only, pasted as a `.env` file, given to every command and optionally written to `env_file`, with the leak guard for text and commits. Not built: named sets, the setup and runtime scopes, compose overrides, and the hint about missing variables.
 
 - **Per-repo named variable sets**, managed in the web view. Each variable has a key, a value, a secret flag, and a target: an env file path, or a compose service (via a generated `compose.override.yml`).
 - **Two scopes:**
