@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs Review By Robot on Railway, or upgrades it:
 #
-#   curl -fsSL https://pr-reviewer-docs.up.railway.app/install.sh | sh
+#   curl -fsSL https://reviewbyrobot.com/install.sh | sh
 #
 # It downloads the newest version into a temporary directory and starts deploy/railway/setup.ts
 # there, which asks before it creates or changes anything. Nothing stays on your computer, apart

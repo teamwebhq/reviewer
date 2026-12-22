@@ -1,7 +1,7 @@
 <p align="center"><img src="website/static/images/logo.svg" width="56" height="56" alt=""></p>
 <h1 align="center">Review By Robot</h1>
 <p align="center">A self-hosted pull request reviewer that runs your app, shows you what changed, and fixes what you tell it to.</p>
-<p align="center"><a href="https://pr-reviewer-docs.up.railway.app/"><b>Documentation</b></a> · <a href="https://pr-reviewer-docs.up.railway.app/docs/getting-started/">Install it on Railway</a> · <a href="https://pr-reviewer-docs.up.railway.app/docs/reference/commands/">Commands</a></p>
+<p align="center"><a href="https://reviewbyrobot.com/"><b>Documentation</b></a> · <a href="https://reviewbyrobot.com/docs/getting-started/">Install it on Railway</a> · <a href="https://reviewbyrobot.com/docs/reference/commands/">Commands</a></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/assets/images/report-top-dark.webp">
@@ -19,19 +19,19 @@
 It is a GitHub App of your own. It runs on your [Railway](https://railway.com) project and uses your Claude subscription or API key.
 
 > [!WARNING]
-> Only use it on repositories where you trust everyone who can open a pull request, not on public ones that take pull requests from strangers. [Why](https://pr-reviewer-docs.up.railway.app/docs/operate/security/)
+> Only use it on repositories where you trust everyone who can open a pull request, not on public ones that take pull requests from strangers. [Why](https://reviewbyrobot.com/docs/operate/security/)
 
 ## Install, or upgrade
 
 ```sh
-curl -fsSL https://pr-reviewer-docs.up.railway.app/install.sh | sh
+curl -fsSL https://reviewbyrobot.com/install.sh | sh
 ```
 
-You need [Node.js](https://nodejs.org/) 22.18 or newer. It asks you a few questions, shows what it will create on Railway, and then takes you through connecting Claude and GitHub. Run it again to upgrade. The [installation guide](https://pr-reviewer-docs.up.railway.app/docs/getting-started/) has the details, what it costs, and how to read it before you run it.
+You need [Node.js](https://nodejs.org/) 22.18 or newer. It asks you a few questions, shows what it will create on Railway, and then takes you through connecting Claude and GitHub. Run it again to upgrade. The [installation guide](https://reviewbyrobot.com/docs/getting-started/) has the details, what it costs, and how to read it before you run it.
 
 ## Status
 
-Early, and used on real pull requests. GitHub, Railway sandboxes and Claude Code work today. Each is a [plugin](https://pr-reviewer-docs.up.railway.app/docs/contributing/plugins/), so others can be added.
+Early, and used on real pull requests. GitHub, Railway sandboxes and Claude Code work today. Each is a [plugin](https://reviewbyrobot.com/docs/contributing/plugins/), so others can be added.
 
 ## Development
 
@@ -43,7 +43,7 @@ uv sync
 uv run pytest
 ```
 
-[Contributing](https://pr-reviewer-docs.up.railway.app/docs/contributing/) shows how to run it and where things are. The documentation is in [website/](website/).
+[Contributing](https://reviewbyrobot.com/docs/contributing/) shows how to run it and where things are. The documentation is in [website/](website/).
 
 ## License
 

@@ -8,7 +8,7 @@ weight: 2
 Run this in a terminal:
 
 ```sh
-curl -fsSL https://pr-reviewer-docs.up.railway.app/install.sh | sh
+curl -fsSL https://reviewbyrobot.com/install.sh | sh
 ```
 
 It asks you a few questions, shows what it is going to create, and waits for your yes. The whole installation takes about ten minutes. Most of that is waiting for the first build.

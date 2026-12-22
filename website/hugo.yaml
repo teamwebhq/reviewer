@@ -1,5 +1,5 @@
 # HUGO_BASEURL overrides this, for example for a copy of the site somewhere else.
-baseURL: "https://pr-reviewer-docs.up.railway.app/"
+baseURL: "https://reviewbyrobot.com/"
 title: Review By Robot
 locale: en-us
 enableGitInfo: false

@@ -25,7 +25,7 @@ import { LOG, railway, railwayInteractive } from "./railway-cli.ts";
 import { WebUi, health, problemWithToken } from "./reviewer.ts";
 
 const REPO = "teamwebhq/reviewer";
-const DOCS = "https://pr-reviewer-docs.up.railway.app/docs";
+const DOCS = "https://reviewbyrobot.com/docs";
 const USAGE = `Installs Review By Robot on Railway, or upgrades it.
 
   --yes    don't ask anything: upgrade, or install with the defaults

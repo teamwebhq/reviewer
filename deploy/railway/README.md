@@ -5,7 +5,7 @@ npm install
 npm run setup
 ```
 
-This installs the reviewer, or upgrades one that is there, with the code in this checkout. `npm run setup -- --yes` asks nothing. People who only want to use the reviewer get the same from [`install.sh`](../../website/static/install.sh), as the [installation guide](https://pr-reviewer-docs.up.railway.app/docs/getting-started/install/) says.
+This installs the reviewer, or upgrades one that is there, with the code in this checkout. `npm run setup -- --yes` asks nothing. People who only want to use the reviewer get the same from [`install.sh`](../../website/static/install.sh), as the [installation guide](https://reviewbyrobot.com/docs/getting-started/install/) says.
 
 - `setup.ts`: the questions, and the order of things.
 - `project.ts`: finds, creates and updates the project.

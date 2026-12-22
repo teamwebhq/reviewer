@@ -9,7 +9,7 @@ weight: 1
 Run the command that you installed it with:
 
 ```sh
-curl -fsSL https://pr-reviewer-docs.up.railway.app/install.sh | sh
+curl -fsSL https://reviewbyrobot.com/install.sh | sh
 ```
 
 It finds your reviewer, shows what is new, and asks before it does anything. Then it:
