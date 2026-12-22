@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pr_reviewer.db.models import FindingRow, PullRequestRow, ReportLinkRow, ReviewRow
+from pr_reviewer.db.models import FindingRow, PullRequestRow, ReportLinkRow, ReviewRow, utcnow
 from pr_reviewer.domain import (
     CheckState,
     CheckStatus,
@@ -19,6 +20,7 @@ from pr_reviewer.domain import (
 from pr_reviewer.plugins.interfaces import Forge
 
 OPEN, DISMISSED, FIXED = "open", "dismissed", "fixed"
+REQUEST = "request"  # the origin of what someone asked for in their own words
 MAX_LESSONS = 30
 
 
@@ -35,9 +37,44 @@ class Findings:
         self._sessions = sessions
 
     async def of(self, ref: PullRequestRef) -> list[FindingRow]:
+        """The findings, in the order in which they were found."""
+        return [row for row in await self._all(ref) if row.origin is None]
+
+    async def asked_for(self, ref: PullRequestRef) -> list[FindingRow]:
+        """What people had us fix that no review had found."""
+        return [row for row in await self._all(ref) if row.origin is not None]
+
+    async def _all(self, ref: PullRequestRef) -> list[FindingRow]:
         async with self._sessions() as session:
             query = select(FindingRow).join(ReviewRow).where(*_same_pr(ref))
-            return list(await session.scalars(query.order_by(FindingRow.created_at)))
+            query = query.order_by(FindingRow.created_at, FindingRow.id)
+            return list(await session.scalars(query))
+
+    async def ask_for(
+        self, ref: PullRequestRef, *, origin: str, category: str, title: str, body: str
+    ) -> str | None:
+        """Keep something that isn't a finding like one, so that it can be fixed. Returns its id,
+        or None if the pull request has had no review to add it to."""
+        async with self._sessions.begin() as session:
+            latest = select(ReviewRow.id).where(*_same_pr(ref)).order_by(ReviewRow.id.desc())
+            review_id = await session.scalar(latest.limit(1))
+            if review_id is None:
+                return None
+            row = FindingRow(
+                id=uuid4().hex,
+                review_id=review_id,
+                origin=origin,
+                category=category,
+                title=title,
+                body=body,
+                file="",
+                line=0,
+                severity=0,
+                confidence=100,
+                created_at=utcnow(),
+            )
+            session.add(row)
+            return row.id
 
     async def in_thread(self, thread: ThreadRef) -> FindingRow | None:
         async with self._sessions() as session:

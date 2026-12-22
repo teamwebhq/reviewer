@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from pr_reviewer.commands import Commands
 from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
 from pr_reviewer.domain import (
     AgentResult,
@@ -20,9 +21,14 @@ from pr_reviewer.domain import (
     PullRequestRef,
     RepoRef,
 )
+from pr_reviewer.explain import Explainer
+from pr_reviewer.jobs import JobQueue
+from pr_reviewer.onboarding import Onboarding
 from pr_reviewer.plugins.fakes import FakeAgent, FakeForge, FakeSandboxProvider, MemoryArtifactStore
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.review import Reviewer
+from pr_reviewer.review_settings import ReviewSettingsStore
+from pr_reviewer.web.report import ReportPage
 from pr_reviewer.workspace import execute
 
 REPO = RepoRef(forge="fake", owner="acme", name="app")
@@ -147,3 +153,9 @@ async def sessions(tmp_path: Path):
 @pytest.fixture
 def reviewer(sessions, plugins: Plugins) -> Reviewer:
     return Reviewer(sessions, plugins)
+
+
+def report_page(sessions, plugins: Plugins) -> ReportPage:
+    explainer, onboarding = Explainer(sessions, plugins), Onboarding(sessions, plugins)
+    commands = Commands(sessions, plugins, JobQueue(sessions), explainer, onboarding)
+    return ReportPage(sessions, None, commands, ReviewSettingsStore(sessions))  # type: ignore[arg-type]

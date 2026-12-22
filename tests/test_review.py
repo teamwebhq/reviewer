@@ -4,6 +4,7 @@ import pytest
 
 from pr_reviewer.app import register_handlers
 from pr_reviewer.cleanup import Cleanup
+from pr_reviewer.commands import Commands
 from pr_reviewer.conflicts import Resolver
 from pr_reviewer.domain import (
     CheckState,
@@ -157,6 +158,7 @@ async def test_events_lead_to_reviews(
 ) -> None:
     queue = JobQueue(sessions)
     settings = ReviewSettingsStore(sessions)
+    explainer, onboarding = Explainer(sessions, plugins), Onboarding(sessions, plugins)
     register_handlers(
         queue,
         plugins,
@@ -166,9 +168,10 @@ async def test_events_lead_to_reviews(
         Resolver(sessions, plugins),
         settings,
         Environments(sessions, plugins),
-        Explainer(sessions, plugins),
+        explainer,
         Cleanup(sessions, plugins),
-        Onboarding(sessions, plugins),
+        onboarding,
+        Commands(sessions, plugins, queue, explainer, onboarding),
     )
 
     async def deliver(event) -> int:

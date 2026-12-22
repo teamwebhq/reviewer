@@ -50,6 +50,11 @@ class Reports:
             await session.merge(ReportLinkRow(**_key(ref), token=token, url=url))
         return url
 
+    async def url(self, ref: PullRequestRef) -> str | None:
+        async with self._sessions() as session:
+            row = await session.get(ReportLinkRow, tuple(_key(ref).values()))
+        return row.url if row else None
+
     async def find(self, token: str) -> PullRequestRef | None:
         async with self._sessions() as session:
             row = await session.scalar(select(ReportLinkRow).where(ReportLinkRow.token == token))

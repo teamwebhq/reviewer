@@ -12,15 +12,19 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pr_reviewer.asked import Asked
+from pr_reviewer.db.models import ReportSectionRow
 from pr_reviewer.domain import AgentTask, AgentTaskKind, PullRequest, PullRequestRef
 from pr_reviewer.environment import App, Environments
 from pr_reviewer.findings import OPEN, Findings
+from pr_reviewer.items import IDEA, PROBLEM, items
 from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import PluginError
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.projections import in_words
 from pr_reviewer.reports import (
     CHANGES,
+    DONE,
     EXPLORATION,
     FAILED,
     SKIPPED,
@@ -131,7 +135,7 @@ may matter here:
     return text
 
 
-def explore_prompt(pr: PullRequest, app: App) -> str:
+def explore_prompt(pr: PullRequest, app: App, again: str = "") -> str:
     signed_in = bool(app.config.preview and app.config.preview.screenshots.login)
     return f"""\
 Try out a running web app the way a user would, to find out whether the pull request "{pr.title}"
@@ -172,7 +176,27 @@ reach, hard to read or missing. No matters of taste.
 
 Give at most twelve steps, and pictures where they show something. Stay on this app: don't open
 other sites. Don't change the code.
+{again}"""
+
+
+def try_again_prompt(asked: Asked, before: str) -> str:
+    text = ""
+    if before:
+        text += f"""
+You tried it out before, and this is what you wrote down then. Start with whether these are solved
+now. Give each one that you check a step, and suggest again what is still worth it:
+
+{before}
 """
+    if asked.note:
+        text += f"""
+This time, {asked.who} asks you to look at the following. Give that most of your attention:
+
+<request>
+{asked.note}
+</request>
+"""
+    return text
 
 
 def parse_diff(diff: str) -> list[dict[str, Any]]:
@@ -223,6 +247,25 @@ def numbered(files: list[dict[str, Any]]) -> str:
     return text
 
 
+def tried(section: ReportSectionRow, url: str | None) -> str:
+    """The answer to whoever asked to have the app tried out."""
+    if section.state == SKIPPED:
+        return f"I couldn't try out the app. {section.data['why']}"
+    if section.state != DONE:
+        return "Trying out the app failed. The reviewer's log says why."
+    text = f"I tried out the app at {section.head_sha[:7]}. {section.data['summary']}"
+    found = [item for item in items([], section, []) if item.kind in (PROBLEM, IDEA)]
+    for kind, heading in ((PROBLEM, "Went wrong, or wasn't clear"), (IDEA, "Ideas")):
+        listed = [f"- {item.name}: {item.title}" for item in found if item.kind == kind]
+        if listed:
+            text += f"\n\n**{heading}**\n\n" + "\n".join(listed)
+    if found:
+        text += f"\n\nTo have me do some of it, comment `/reviewer fix {found[0].name}`."
+    if url:
+        text += f"\n\n[See it all, with pictures]({url}#tried)"
+    return text
+
+
 class Explainer:
     def __init__(
         self,
@@ -245,6 +288,29 @@ class Explainer:
             for section in wanted:
                 await self._reports.put(pr, section, state=WORKING)
         return bool(wanted)
+
+    async def announce_again(self, ref: PullRequestRef) -> None:
+        pr = await self._plugins.forge.get_pull_request(ref)
+        await self._reports.put(pr, EXPLORATION, state=WORKING)
+
+    async def try_again(self, ref: PullRequestRef, asked: Asked, before: str) -> None:
+        """Only try out the app, whatever the settings say, and tell whoever asked."""
+        pr = await self._plugins.forge.get_pull_request(ref)
+        policy = await self._settings.policy(ref.repo)
+        # Again, because an earlier job may have finished it since it was announced.
+        await self._reports.put(pr, EXPLORATION, state=WORKING)
+        try:
+            async with self._environments.open(pr) as app:
+                if app.config.preview:
+                    await app.start()
+                again = try_again_prompt(asked, before)
+                await self._section(pr, EXPLORATION, self._explore(app, pr, policy, again))
+        except (PluginError, CommandFailed) as exc:
+            log.warning("could not try %s#%s: %s", ref.repo.full_name, ref.number, exc)
+            await self._reports.put(pr, EXPLORATION, state=FAILED)
+        section = (await self._reports.sections(ref))[EXPLORATION]
+        url = await self._reports.url(ref)
+        await asked.answer(self._plugins.forge, ref, tried(section, url))
 
     async def explain(self, ref: PullRequestRef) -> None:
         policy = await self._settings.policy(ref.repo)
@@ -328,7 +394,7 @@ class Explainer:
         return "done", tour.model_dump(), cost
 
     async def _explore(
-        self, app: App, pr: PullRequest, policy: Policy
+        self, app: App, pr: PullRequest, policy: Policy, again: str = ""
     ) -> tuple[str, dict[str, Any], float | None]:
         if app.env is None or app.config.preview is None:
             why = "`.reviewer.yml` doesn't say how to start the app, and on which port."
@@ -340,7 +406,7 @@ class Explainer:
         output, cost = await self._run(
             app,
             AgentTaskKind.EXPLORE,
-            explore_prompt(pr, app),
+            explore_prompt(pr, app, again),
             Exploration.model_json_schema(),
             policy,
         )

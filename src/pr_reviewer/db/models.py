@@ -196,6 +196,9 @@ class FindingRow(Base):
     status: Mapped[str] = mapped_column(String(16), default="open")  # open|dismissed|fixed
     dismissed_because: Mapped[str | None] = mapped_column(Text)
     fixed_in: Mapped[str | None] = mapped_column(String(64))
+    # Only for what isn't a finding, but which someone asked to fix all the same: something from
+    # trying out the app, recognized by this, or a request in their own words (REQUEST).
+    origin: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

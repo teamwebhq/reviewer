@@ -10,8 +10,7 @@ from pr_reviewer.db.models import utcnow
 from pr_reviewer.findings import Findings
 from pr_reviewer.plugins.interfaces import PluginError
 from pr_reviewer.reports import APP, EXPLORATION, Reports, artifact_key, publish
-from pr_reviewer.web.report import ReportPage
-from tests.conftest import REF, LocalForge
+from tests.conftest import REF, LocalForge, report_page
 
 PAGE = {"route": "/", "changed": True, "new": False, "status": 200, "status_before": 200}
 
@@ -64,7 +63,7 @@ async def test_closed_for_long(sessions, forge: LocalForge, plugins) -> None:
     assert await sweep() == 0
     await closed_for(sessions, 30)
     assert await sweep() == 3 and not plugins.store.objects
-    page = await ReportPage(sessions, None).page(REF)  # type: ignore[arg-type]
+    page = await report_page(sessions, plugins).page(REF)
     html = bytes(page.body).decode()
     assert html.count("The pictures were deleted") == 2
     assert "It works." in html and "/screenshots/" not in html

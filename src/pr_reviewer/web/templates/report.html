@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}#{{ ref.number }} {{ about.title or ref.repo.full_name }}{% endblock %}
 {% block tab %}{% endblock %}
+{% macro try_again() %}{% if may_ask %}<form class="again" method="post" action="/report/{{ token }}/ask"><input name="note" aria-label="What to look at" placeholder="What to look at (optional)"><button class="change" name="do" value="try">{{ "Try it out again" if sections.get("exploration") else "Try it out" }}</button></form>{% endif %}{% endmacro %}
 {% macro removed(section) %}{% if section.data.get("pictures_removed") %}<p class="note">The pictures were deleted, because the pull request has been closed for a while.</p>{% endif %}{% endmacro %}
-{% macro picture(name, alt) %}<a href="/screenshots/{{ name }}.png" target="_blank"><img src="/screenshots/{{ name }}.png" alt="{{ alt }}"></a>{% endmacro %}
+{% macro picture(name, alt) %}<a class="zoom" data-name="{{ name }}" href="/screenshots/{{ name }}.png" target="_blank" data-caption="{{ alt }}"><img src="/screenshots/{{ name }}.png" alt="{{ alt }}"></a>{% endmacro %}
 {% macro hunk(h) %}
 <figure class="hunk"><figcaption>{{ h.path }}<span>line {{ h.line }}</span></figcaption>
 <pre>{% for line in h.lines %}<span class="{{ {'+': 'add', '-': 'del'}.get(line[:1], '') }}">{{ line or " " }}
@@ -15,6 +16,8 @@
 {% elif s and s.state == "failed" %}<p class="note bad">{{ failed }}</p>
 {% elif s and s.state == "skipped" %}<p class="muted">{{ s.data.why | prose }}</p>{% endif %}
 {% endmacro %}
+{% macro pick(item) %}{% if item.status == "open" %}<label class="pick"><input type="checkbox" value="{{ item.name }}" aria-label="Choose {{ item.name }}: {{ item.title }}">{{ item.name }}</label>{% else %}<span class="pick">{{ item.name }}</span>{% endif %}{% endmacro %}
+{% macro outcome(item) %}{% if item.status != "open" %} <span class="tag {{ item.status }}">{{ item.status | capitalize }}{% if item.fixed_in %} in {{ item.fixed_in[:7] }}{% endif %}</span>{% endif %}{% endmacro %}
 {% macro count(n) %}{% if n %}<span class="count">{{ n }}</span>{% endif %}{% endmacro %}
 {% macro stale(s) %}{% if latest and s.head_sha != latest.head_sha %}<p class="muted">About <code>{{ s.head_sha[:7] }}</code>, an earlier version of this pull request.</p>{% endif %}{% endmacro %}
 {% set tour = sections.get("tour") %}
@@ -66,7 +69,7 @@ section + section { margin-top: 4rem !important; }
 .finding > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; rotate: -45deg; translate: 0 -.15rem; transition: rotate .15s; }
 .finding[open] > summary::before { rotate: 45deg; }
 .finding > summary:hover { background: light-dark(#f7f9f7, #222624); }
-.finding > summary > :nth-child(1) { flex: 1; min-width: 0; }
+.finding > summary > .title { flex: 1; min-width: 0; }
 .finding > div { padding: 0 1.1rem 1rem 2.5rem; }
 .rows > li.fold { display: block; padding: 0; }
 .fix { margin-top: .75rem; }
@@ -77,12 +80,36 @@ section + section { margin-top: 4rem !important; }
 .log { list-style: none; padding: 0; margin: .5rem 0; }
 .log li { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 1rem; padding: .3rem 0; }
 .log time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pick { display: inline-flex; align-items: center; gap: .4rem; font-size: .875rem; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+label.pick { cursor: pointer; padding: .3rem .4rem; margin: -.3rem -.4rem; border-radius: 6px; }
+label.pick:hover { background: var(--wash); color: var(--ink); }
+.pick input[type=checkbox] { margin: 0; }
+.finding > summary > .pick { align-self: center; justify-content: flex-end; min-width: 2.75rem; margin: 0; padding-inline: 0; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; margin: .4rem 0; }
+.agent { text-align: right; }
+.agent small { display: block; margin-top: .35rem; max-width: 19rem; }
+.again { display: flex; flex-wrap: wrap; gap: .6rem; margin: .9rem 0 1.25rem; max-width: 42rem; }
+.again input, .ask input { flex: 1; width: auto !important; min-width: min(100%, 13rem); }
+.ask { position: sticky; bottom: 1rem; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .9rem; margin-top: 2rem; padding: .75rem 1rem; background: var(--panel); border: 1px solid var(--control); border-radius: 10px; box-shadow: 0 8px 28px -10px light-dark(#1c211f55, #000a); }
+.ask strong { font-variant-numeric: tabular-nums; }
+.box { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #101211; color: #e7eae8; }
+.box[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.box > div:first-child { display: flex; align-items: center; gap: .5rem 1rem; padding: .6rem 1rem; }
+.box p { flex: 1; min-width: 0; margin: 0; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.box p span { color: #9aa5a0; margin-right: .75rem; font-variant-numeric: tabular-nums; }
+.box button, .box a { font: inherit; font-size: .9rem; padding: .3rem .8rem; border: 1px solid #6c7772; border-radius: 7px; background: none; color: inherit; text-decoration: none; white-space: nowrap; }
+.box button:hover, .box a:hover { background: #2a2f2d; }
+.box :focus-visible { outline-color: #56c39a; }
+.box > div:last-child { overflow: auto; padding: 0 1rem 1rem; overscroll-behavior: contain; }
+.box img { display: block; margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; border-radius: 4px; }
+.box.whole img { max-width: none; max-height: none; cursor: zoom-out; }
+@media (max-width: 48rem) { .agent { text-align: left; } .box > div:first-child { flex-wrap: wrap; gap: .5rem; } .box p { flex-basis: 100%; } }
 @media (max-width: 60rem) { .step { grid-template-columns: minmax(0, 1fr); } .step > :first-child { position: static; } }
 @media (max-width: 48rem) { .where { order: 3; width: 100%; } .slim .brand { width: auto; } .finding > summary { flex-wrap: wrap; } .finding > div { padding-left: 1.1rem; } }
 @media (max-width: 34rem) { .log li { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 </style>
-{% set tried = explored.data.steps if explored and explored.state == "done" else [] %}
-{% set troubles = tried | selectattr("result", "equalto", "problem") | list | length %}
+{% set tried = steps %}
+{% set troubles = tried | map(attribute=0) | selectattr("result", "equalto", "problem") | list | length %}
 {% set changed_pages = app.data.pages | selectattr("changed") | list | length if app else 0 %}
 <div class="head"><div>
 <h1>{{ about.title or "Pull request" }}</h1>
@@ -94,7 +121,10 @@ section + section { margin-top: 4rem !important; }
 {% if app and app.data.problem %}<span class="tag problem">The app doesn't start</span>{% elif app and app.data.running %}<span class="tag works">The app starts</span>{% endif %}
 {% if troubles %}<span class="tag problem">{{ troubles }} problem{{ "" if troubles == 1 else "s" }} when trying it out</span>{% endif %}
 </p>
-</div></div>
+</div>
+{% if for_agent %}<div class="agent"><button class="change" type="button" data-copy>Copy for your coding agent</button><small role="status">What to paste into Claude Code, Codex or another agent</small></div>{% endif %}
+</div>
+{% if fixing %}<p class="note" role="status">I'm working on {{ fixing | length }} fix{{ "" if fixing | length == 1 else "es" }}: {{ fixing[:3] | join("; ") }}{% if fixing | length > 3 %}; and more{% endif %}. This page refreshes by itself.</p>{% endif %}
 
 <div class="split">
 <nav class="sections" aria-label="Report">
@@ -102,7 +132,7 @@ section + section { margin-top: 4rem !important; }
 <a href="#findings">Findings{{ count(findings | length) }}</a>
 <a href="#looks">How it looks{{ count(changed_pages) }}</a>
 <a href="#tried">Trying it out{{ count(tried | length) }}</a>
-<a href="#suggestions">Interface ideas{{ count((explored.data.get("suggestions") or []) | length if explored else 0) }}</a>
+<a href="#suggestions">Interface ideas{{ count(ideas | length) }}</a>
 <a href="#structure">Structure</a>
 <a href="#activity">What I did</a>
 </nav>
@@ -148,7 +178,7 @@ section + section { margin-top: 4rem !important; }
 <ul class="rows">
 {% for f in findings %}
 <li class="fold"><details class="finding"{% if f.status == "open" %} open{% endif %}>
-<summary><span><strong>{{ f.title | inline }}</strong><small><code>{{ f.file }}:{{ f.line }}</code> · {{ f.category }}</small></span>
+<summary>{{ pick(names[f.id]) }}<span class="title"><strong>{{ f.title | inline }}</strong><small><code>{{ f.file }}:{{ f.line }}</code> · {{ f.category }}</small></span>
 <span class="tag {{ f.status }}">{{ f.status | capitalize }}{% if f.fixed_in %} in {{ f.fixed_in[:7] }}{% endif %}</span></summary>
 <div>{{ f.body | prose }}
 {% if f.dismissed_because %}<p class="muted">Dismissed because: {{ f.dismissed_because }}</p>{% endif %}
@@ -193,26 +223,27 @@ section + section { margin-top: 4rem !important; }
 {{ stale(explored) }}
 {{ removed(explored) }}
 {{ explored.data.summary | prose }}
-{% for step in explored.data.steps %}
+{{ try_again() }}
+{% for step, item in steps %}
 <div class="step">
 <div><h3>{{ step.title | inline }}</h3>
-<span class="tag {{ step.result }}">{{ {"works": "Works", "problem": "Problem", "unclear": "Unclear"}[step.result] }}</span>
+<div class="meta">{% if item %}{{ pick(item) }}{% endif %}<span class="tag {{ step.result }}">{{ {"works": "Works", "problem": "Problem", "unclear": "Unclear"}[step.result] }}</span>{% if item %}{{ outcome(item) }}{% endif %}</div>
 {{ step.detail | prose }}</div>
 {% if step.picture %}<div class="shot">{{ picture(step.picture, step.title) }}</div>{% endif %}
 </div>
 {% endfor %}
-{% elif not explored %}<p class="muted">Not tried for this pull request.</p>
-{% else %}{{ state("exploration", "The app is being tried out.", "Trying out the app failed. The reviewer's log says why.") }}{% endif %}
+{% elif not explored %}<p class="muted">Not tried for this pull request.</p>{{ try_again() if latest }}
+{% else %}{{ state("exploration", "The app is being tried out.", "Trying out the app failed. The reviewer's log says why.") }}{% if explored.state != "working" %}{{ try_again() }}{% endif %}{% endif %}
 </section>
 
 <section id="suggestions">
 <h2>Interface ideas</h2>
-{% if explored and explored.data.get("suggestions") %}
-<p class="muted">Not needed for this pull request to be merged.</p>
-{% for s in explored.data.suggestions %}
+{% if ideas %}
+<p class="muted">Not needed for this pull request to be merged.{% if may_ask %} Tick those you want, and have the reviewer build them.{% endif %}</p>
+{% for s, item in ideas %}
 <div class="step">
 <div><h3>{{ s.title | inline }}</h3>
-<span class="tag">{{ s.where }}{{ " · part of this change" if s.about_change else " · was there before" }}</span>
+<div class="meta">{{ pick(item) }}<span class="tag">{{ s.where }}{{ " · part of this change" if s.about_change else " · was there before" }}</span>{{ outcome(item) }}</div>
 {{ s.detail | prose }}</div>
 {% if s.picture %}<div class="shot">{{ picture(s.picture, s.title) }}</div>{% endif %}
 </div>
@@ -254,8 +285,20 @@ section + section { margin-top: 4rem !important; }
 {% else %}<p class="muted">Nothing yet.</p>{% endif %}
 {% if cost %}<p class="muted">Reviews, explanation and exploration used ${{ "%.2f" | format(cost) }} worth of tokens at API prices. Fixes and replies aren't counted.</p>{% endif %}
 </section>
+<form class="ask" method="post" action="/report/{{ token }}/ask" hidden>
+<input type="hidden" name="items">
+<strong role="status"></strong>
+<input name="note" aria-label="Anything to add" placeholder="Anything to add? (optional)">
+{% if may_ask %}<button name="do" value="fix">Have the reviewer fix this</button>{% endif %}
+{% if for_agent %}<button class="change" type="button" data-copy>Copy for your coding agent</button>{% endif %}
+<button class="plain" type="button" data-clear>Clear</button>
+</form>
 </div>
 </div>
+<dialog class="box" aria-label="Pictures">
+<div><p></p><button type="button" data-step="-1">Previous</button><button type="button" data-step="1">Next</button><a target="_blank">Open the file</a><button type="button" data-close>Close</button></div>
+<div><img alt=""></div>
+</dialog>
 <script>
 const links = [...document.querySelectorAll(".sections a")];
 function mark() {  // the section that is being read
@@ -266,6 +309,64 @@ function mark() {  // the section that is being read
 addEventListener("scroll", mark, { passive: true });
 mark();
 for (const t of document.querySelectorAll("time")) t.textContent = new Date(t.dateTime).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-{% if working %}setTimeout(() => location.reload(), 20000);{% endif %}
+
+// What was chosen, for the reviewer or for a coding agent.
+const boxes = [...document.querySelectorAll(".pick input")], ask = document.querySelector(".ask");
+const chosen = () => boxes.filter(b => b.checked).map(b => b.value);
+function choose() {
+  const names = chosen();
+  ask.hidden = !names.length;
+  ask.elements.items.value = names.join(" ");
+  ask.querySelector("strong").textContent = names.length > 4 ? `${names.length} chosen` : names.join(", ");
+}
+for (const b of boxes) b.addEventListener("change", choose);
+ask.querySelector("[data-clear]").onclick = () => { for (const b of boxes) b.checked = false; choose(); };
+addEventListener("pageshow", choose);
+const forAgent = {{ for_agent | tojson }}, pull = {{ about.url | default("", true) | tojson }};
+for (const button of document.querySelectorAll("[data-copy]")) button.onclick = async () => {
+  const names = ask.contains(button) ? chosen() : [], note = names.length && ask.elements.note.value.trim();
+  const text = `Work on the pull request ${pull}. This says what to do, and how:\n\ncurl -sS "${forAgent}${names.length ? "?items=" + names.join(",") : ""}"\n` + (note ? `\nAlso: ${note}\n` : "");
+  try { await navigator.clipboard.writeText(text); } catch { prompt("Copy this:", text); return; }
+  const label = button.textContent;
+  button.textContent = "Copied. Now paste it there";
+  setTimeout(() => button.textContent = label, 3000);
+};
+
+// Pictures, one at a time. Without this script, their links open the files.
+const box = document.querySelector(".box"), shots = [...document.querySelectorAll(".zoom")];
+let at = 0;
+function show(n) {
+  at = (n + shots.length) % shots.length;
+  const link = shots[at], image = box.querySelector("img");
+  image.src = box.querySelector("a").href = link.href;
+  image.alt = link.dataset.caption;
+  const place = document.createElement("span");
+  place.textContent = `${at + 1} of ${shots.length}`;
+  box.querySelector("p").replaceChildren(place, link.dataset.caption);
+  box.classList.remove("whole");
+  if (!box.open) box.showModal();
+}
+shots.forEach((link, n) => link.addEventListener("click", e => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  show(n);
+}));
+for (const b of box.querySelectorAll("[data-step]")) { b.onclick = () => show(at + +b.dataset.step); b.hidden = shots.length < 2; }
+box.querySelector("[data-close]").onclick = () => box.close();
+box.querySelector("img").onclick = () => box.classList.toggle("whole");
+box.lastElementChild.onclick = e => { if (e.target === e.currentTarget) box.close(); };
+box.addEventListener("keydown", e => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (step && !box.classList.contains("whole")) { e.preventDefault(); show(at + step); }
+});
+box.addEventListener("close", () => { shots[at].closest("details")?.setAttribute("open", ""); shots[at].focus(); });
+function fromAddress() {  // the pictures on the pull request link to #picture-…
+  const n = shots.findIndex(link => "#picture-" + link.dataset.name === location.hash);
+  if (n >= 0) show(n);
+}
+addEventListener("hashchange", fromAddress);
+fromAddress();
+{% if working %}setInterval(() => { if (!chosen().length && !box.open && !document.activeElement?.matches("input")) location.reload(); }, 20000);{% endif %}
+
 </script>
 {% endblock %}

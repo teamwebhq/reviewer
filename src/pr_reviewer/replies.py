@@ -117,13 +117,18 @@ class Replier:
         self._reports = Reports(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
+    async def acknowledge(self, event: CommentReplied) -> None:
+        """Show that we saw it, because handling it may have to wait for other work."""
+        thread = event.comment.thread
+        if thread and await self._findings.in_thread(thread):
+            await self._plugins.forge.acknowledge(event.comment)
+
     async def handle(self, event: CommentReplied) -> None:
         thread = event.comment.thread
         finding = await self._findings.in_thread(thread) if thread else None
         if finding is None:
             return  # a conversation between people
         forge = self._plugins.forge
-        await forge.acknowledge(event.comment)
         try:
             await self._respond(event, finding)
         except Exception:

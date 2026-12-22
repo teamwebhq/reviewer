@@ -134,12 +134,15 @@ with `git log -p --first-parent --remerge-diff {own.since}..HEAD`. For a merge, 
 its conflicts were resolved.
 """
     if own.solves:
-        listed = "\n".join(f"- {f.file}:{f.line} {f.title}\n  {f.body}" for f in own.solves)
+        listed = "\n".join(
+            f"- {f'{f.file}:{f.line} ' if f.file else ''}{f.title}\n  {f.body}" for f in own.solves
+        )
         text += f"""
-They are meant to solve the problems below. Check for each that it is really gone, everywhere it
-occurs, and not just hidden. A fix often covers only the example that the problem was described
-with: work out the whole rule that was broken, and test the new code against that, not against the
-example. If something is still wrong, report that as a finding.
+They are meant to solve the problems below, or to do what people asked for there. Check for each
+that it is really done, everywhere it applies, and not just hidden. A fix often covers only the
+example that the problem was described with: work out the whole rule that was broken, and test the
+new code against that, not against the example. If something is still wrong, report that as a
+finding.
 
 {listed}
 """
@@ -330,7 +333,8 @@ class Reviewer:
     async def _review(self, pr: PullRequest, since: str | None) -> ReviewRow:
         policy = await self._settings.policy(pr.ref.repo)
         earlier = await self._findings.of(pr.ref)
-        output, usage = await self._run_agent(pr, policy, earlier, since)
+        asked_for = await self._findings.asked_for(pr.ref)
+        output, usage = await self._run_agent(pr, policy, earlier, asked_for, since)
         findings = [
             Finding(id=uuid4().hex, **{**f.model_dump(), "file": f.file.removeprefix("./")})
             for f in output.findings
@@ -392,7 +396,12 @@ class Reviewer:
         return row
 
     async def _run_agent(
-        self, pr: PullRequest, policy: Policy, earlier: list[FindingRow], since: str | None
+        self,
+        pr: PullRequest,
+        policy: Policy,
+        earlier: list[FindingRow],
+        asked_for: list[FindingRow],
+        since: str | None,
     ) -> tuple[ReviewOutput, AgentUsage]:
         learned = await self._findings.lessons(pr.ref.repo, besides=pr.ref.number)
         lessons = [finding for finding, _ in learned]
@@ -404,7 +413,7 @@ class Reviewer:
             if since:
                 listed = await space.execute(f"cd {WORKDIR} && git rev-list {since}..HEAD")
                 commits = set(listed.stdout.split())
-                own = OwnWork(since, [f for f in earlier if f.fixed_in in commits])
+                own = OwnWork(since, [f for f in earlier + asked_for if f.fixed_in in commits])
 
             async def run(text: str, schema: dict[str, Any]) -> AgentResult:
                 return await space.run_agent(

@@ -14,6 +14,7 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
+from pr_reviewer.commands import may_ask
 from pr_reviewer.domain import Permission, RepoRef
 from pr_reviewer.plugins.interfaces import PluginError, SignIn
 from pr_reviewer.plugins.loader import Plugins
@@ -50,15 +51,55 @@ class Readers:
 
     def _user(self, request: Request) -> str | None:
         """The account that the cookie is for. It only counts on the forge that vouched for it."""
-        account, _, rest = request.cookies.get(COOKIE, "").partition(".")
+        return self._opened("reader", request.cookies.get(COOKIE, ""))
+
+    def _seal(self, purpose: str, user: str, seconds: int) -> str:
+        account = base64.urlsafe_b64encode(user.encode()).decode()
+        expires = str(int(time.time()) + seconds)
+        return f"{account}.{expires}.{self._sign(purpose, account, expires)}"
+
+    def _opened(self, purpose: str, sealed: str) -> str | None:
+        """Whom something sealed is for, if we sealed it for this purpose and it still counts."""
+        account, _, rest = sealed.partition(".")
         expires, _, signature = rest.partition(".")
-        expected = self._sign(account, expires)
+        expected = self._sign(purpose, account, expires)
         if not hmac.compare_digest(signature.encode(), expected.encode()):
             return None
         return base64.urlsafe_b64decode(account).decode() if int(expires) > time.time() else None
 
-    def _sign(self, account: str, expires: str) -> str:
-        return self._auth.sign(f"reader\0{self._plugins.forge.name}\0{account}\0{expires}")
+    def _sign(self, purpose: str, account: str, expires: str) -> str:
+        return self._auth.sign(f"{purpose}\0{self._plugins.forge.name}\0{account}\0{expires}")
+
+    def agent_pass(self, request: Request, token: str) -> str:
+        """Lets a coding agent read one report for as long as the person who opened it may."""
+        user = None if self._auth.signed_in(request) else self._user(request)
+        return self._seal(f"agent {token}", user or "", SESSION_S)
+
+    async def agent_may_read(self, repo: RepoRef, token: str, sealed: str) -> bool:
+        user = self._opened(f"agent {token}", sealed)
+        if user is None:
+            return False
+        # Without an account it was made for the web UI's owner, or needs no sign-in at all.
+        return not user or await self._may_read(repo, user)
+
+    async def may_ask(self, request: Request, repo: RepoRef) -> str | None:
+        """Who is asking for changes to the code: their account, or "" for whoever is signed in to
+        the web UI. None if they may not."""
+        if self._auth.signed_in(request):
+            return ""
+        user = self._user(request) if self._forge else None
+        if user is None:
+            return None
+        try:
+            return user if may_ask(await self._plugins.forge.permission(repo, user)) else None
+        except PluginError:
+            return None
+
+    def base_url(self, request: Request) -> str:
+        return self._auth.base_url(request)
+
+    def require_same_origin(self, request: Request) -> None:
+        self._auth.require_same_origin(request)
 
     async def _may_read(self, repo: RepoRef, user: str) -> bool:
         now, key = time.monotonic(), (repo, user)
@@ -144,10 +185,7 @@ class Readers:
             )
         except PluginError as exc:
             return self._page(502, token=token, problem=f"Couldn't sign you in: {exc}")
-        account = base64.urlsafe_b64encode(user.encode()).decode()
-        expires = str(int(time.time()) + SESSION_S)
         response = RedirectResponse(f"/report/{token}", 303)
-        value = f"{account}.{expires}.{self._sign(account, expires)}"
-        self._set(request, response, COOKIE, value, SESSION_S)
+        self._set(request, response, COOKIE, self._seal("reader", user, SESSION_S), SESSION_S)
         response.delete_cookie(PENDING)
         return response

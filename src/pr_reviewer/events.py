@@ -42,6 +42,7 @@ class CommandIssued(_Event):
     author: str
     command: str
     args: str = ""
+    comment: CommentRef | None = None  # None if the forge can't react to or answer that kind
 
 
 class BranchPushed(_Event):

@@ -160,6 +160,10 @@ Every reviewed pull request gets one comment that links to its report:
 
 The explanation and the browser session are extra agent runs, and start after the review. Switch each off under **Report**, in Defaults or per repository. A fix that the reviewer pushes doesn't make a new report: the page says which commit each part is about.
 
+To act on it, tick findings, problems and ideas. If you can push to the repository, **Have the reviewer fix this** makes a commit for each. **Try it out again** repeats the browser session. The answers land on the pull request.
+
+**Copy for your coding agent** gives you a prompt to paste into Claude Code, Codex or another agent. It has an address where the agent reads what you ticked, or everything that is open, as Markdown. **Whoever has that address can read those parts of the report** for 7 days, for as long as you can read the repository. It can't change anything.
+
 The report shows code, so people sign in with GitHub to read it, and need read access to the repository there. Whoever is signed in to the web UI can read every report. A GitHub App that you create under **Connections** is ready for this. For one that you made yourself or before this existed, add `<PUBLIC_URL>/auth/callback` as a callback URL in the App's settings on GitHub, and set its client ID and secret.
 
 Without a client ID and secret there is no sign-in: **anyone with the address can then read the report.** The address is random and only posted on the pull request. The pictures always work that way, because GitHub shows them in comments.
@@ -184,8 +188,14 @@ Comment on the pull request itself. You need push access to the repository.
 |---|---|
 | `/reviewer review` | review the current commit again |
 | `/reviewer fix` | fix the open findings, at most 10 at a time |
+| `/reviewer fix T1 I2 [note]` | fix what has these names on the report: findings (`F1`), problems from trying out the app (`T1`) and interface ideas (`I2`) |
+| `/reviewer fix problems` | fix all that went wrong when it tried out the app; `ideas` works too |
+| `/reviewer fix <what to do>` | do something else, in your own words |
+| `/reviewer try [what to look at]` | try out the app again, and update the report |
 | `/reviewer init` | write a `.reviewer.yml`, try it out, and propose it in a pull request |
 | `/reviewer resolve [how]` | resolve merge conflicts, with a hint if you like |
+
+A command goes on one line. The reviewer reacts with 👀 as soon as it sees it. When fixes or a new try are done, it answers with what it did, and with the commit of each fix.
 
 ### Reviewing a pull request by hand
 

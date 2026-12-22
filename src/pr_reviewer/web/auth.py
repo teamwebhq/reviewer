@@ -70,10 +70,10 @@ class Auth:
         """Raise unless the request comes from someone who is signed in, on our own pages."""
         if not self.signed_in(request):
             raise NotSignedIn()
-        self._require_same_origin(request)
+        self.require_same_origin(request)
 
     @staticmethod
-    def _require_same_origin(request: Request) -> None:
+    def require_same_origin(request: Request) -> None:
         # The cookie isn't sent along with other sites' forms, but it is with those of sites on
         # the same registered domain.
         origin = request.headers.get("origin")
@@ -102,7 +102,7 @@ class Auth:
         return render("sign_in.html", problem="")
 
     async def login_form(self, request: Request) -> Response:
-        self._require_same_origin(request)
+        self.require_same_origin(request)
         form = await read_form(request)
         return self.sign_in(request, form.get("token", [""])[0], "/")
 

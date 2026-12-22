@@ -10,8 +10,7 @@ from pr_reviewer.explain import numbered, parse_diff
 from pr_reviewer.projections import compare, compose_services, dependencies, flask_routes
 from pr_reviewer.reports import Reports
 from pr_reviewer.screenshots import Shot
-from pr_reviewer.web.report import ReportPage
-from tests.conftest import REF, LocalForge
+from tests.conftest import REF, LocalForge, report_page
 from tests.test_environment import CONFIG, ROUTES, commit
 from tests.test_fixes import App, WorkingAgent
 from tests.test_fixes import agent as agent
@@ -47,7 +46,7 @@ def browser(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def page(app: App) -> tuple[int, str]:
-    shown = await ReportPage(app.sessions, None).page(REF)  # type: ignore[arg-type]
+    shown = await report_page(app.sessions, app.plugins).page(REF)
     return shown.status_code, bytes(shown.body).decode()
 
 

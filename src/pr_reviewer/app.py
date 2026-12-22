@@ -13,11 +13,13 @@ from pydantic import TypeAdapter
 from sqlalchemy.exc import IntegrityError
 
 from pr_reviewer import __version__, cleanup
+from pr_reviewer.asked import Asked
+from pr_reviewer.commands import Commands, pr_key
 from pr_reviewer.config import Settings
 from pr_reviewer.conflicts import Resolver
 from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
 from pr_reviewer.db.models import WebhookDelivery
-from pr_reviewer.domain import Permission, PullRequestRef, RepoRef
+from pr_reviewer.domain import PullRequestRef, RepoRef
 from pr_reviewer.environment import JOB, Environments
 from pr_reviewer.events import (
     BranchPushed,
@@ -53,14 +55,12 @@ def _pull_request(event: PullRequestChanged | CommandIssued | CommentReplied) ->
     return event.comment.pr if isinstance(event, CommentReplied) else event.pr
 
 
-def _pr_key(pr: PullRequestRef) -> str:
-    return f"{pr.repo.forge}:{pr.repo.full_name}#{pr.number}"
-
-
 def _concurrency_key(event: ForgeEvent) -> str | None:
-    if isinstance(event, BranchPushed):
-        return None
-    return _pr_key(_pull_request(event))
+    """What people write is looked at right away, so that they see that it arrived. The work that
+    it leads to then waits its turn."""
+    if isinstance(event, PullRequestChanged):
+        return pr_key(event.pr)
+    return None
 
 
 def register_handlers(
@@ -75,44 +75,8 @@ def register_handlers(
     explainer: Explainer,
     pictures: cleanup.Cleanup,
     onboarding: Onboarding,
+    commands: Commands,
 ) -> None:
-    async def enqueue_review(event: PullRequestChanged | CommandIssued, *, force: bool) -> None:
-        key = _concurrency_key(event)
-        await queue.enqueue(
-            "review",
-            {"pr": event.pr.model_dump(mode="json"), "force": force},
-            concurrency_key=key,
-            dedupe_key=f"review:{key}:{force}",
-        )
-
-    async def enqueue_conflicts(ref: PullRequestRef, *, delay_s: float = 0, **asked: Any) -> None:
-        key = _pr_key(ref)
-        await queue.enqueue(
-            "conflicts",
-            {"pr": ref.model_dump(mode="json"), **asked},
-            concurrency_key=key,
-            dedupe_key=None if asked else f"conflicts:{key}",
-            delay_s=delay_s,
-        )
-
-    async def enqueue_fixes(ref: PullRequestRef, ids: list[str] | None) -> None:
-        payload = {"pr": ref.model_dump(mode="json"), "ids": ids}
-        await queue.enqueue("fix", payload, concurrency_key=_pr_key(ref))
-
-    async def handle_command(event: CommandIssued) -> None:
-        permission = await plugins.forge.permission(event.pr.repo, event.author)
-        if permission not in (Permission.WRITE, Permission.ADMIN):
-            return
-        match event.command:
-            case "review":
-                await enqueue_review(event, force=True)
-            case "fix":
-                await enqueue_fixes(event.pr, None)
-            case "resolve":
-                await enqueue_conflicts(event.pr, asked=True, hint=event.args)
-            case "init":
-                await onboarding.begin(event.pr.repo, event.pr)
-
     @queue.handler("forge_event")
     async def handle_forge_event(payload: dict[str, Any]) -> None:
         event = _event.validate_python(payload["event"])
@@ -124,22 +88,23 @@ def register_handlers(
         match event:
             case PullRequestChanged() if event.action != "closed":
                 # Our own pushes too. This waits for the job that pushed, which has the same key.
-                await enqueue_review(event, force=False)
+                await commands.review(event.pr, force=False)
                 if not event.by_self:
-                    await enqueue_conflicts(event.pr)
+                    await commands.resolve(event.pr)
             case BranchPushed() if (await settings.policy(repo)).resolve_conflicts:
                 # Forges send nothing when a pull request starts to conflict.
                 for ref in await plugins.forge.list_open_pull_requests(
                     repo, base_branch=event.branch
                 ):
-                    await enqueue_conflicts(ref, delay_s=CONFLICT_DELAY_S)
+                    await commands.resolve(ref, delay_s=CONFLICT_DELAY_S)
             case CommandIssued():
-                await handle_command(event)
+                await commands.handle(event)
             case CommentReplied():
+                await replier.acknowledge(event)
                 await queue.enqueue(
                     "reply",
                     {"event": event.model_dump(mode="json")},
-                    concurrency_key=_concurrency_key(event),
+                    concurrency_key=pr_key(event.comment.pr),
                 )
 
     @queue.handler("reply")
@@ -154,16 +119,10 @@ def register_handlers(
             if review is None:
                 return
             if ids := await fixer.automatic(review, ref):
-                await enqueue_fixes(ref, ids)
+                await commands.fix(ref, None, ids)
             if review.own_work:
                 return  # the report's explanation still holds
-            if await explainer.announce(ref):
-                # Under its own key: replies and fixes shouldn't have to wait for this.
-                key = f"explain:{_pr_key(ref)}"
-                payload = {"pr": ref.model_dump(mode="json")}
-                await queue.enqueue(
-                    "explain", payload, concurrency_key=key, dedupe_key=key, max_attempts=1
-                )
+            await commands.explain(ref)
 
     @queue.handler("explain")
     async def handle_explain(payload: dict[str, Any]) -> None:
@@ -171,11 +130,19 @@ def register_handlers(
         if await settings.enabled(ref.repo):
             await explainer.explain(ref)
 
+    @queue.handler("try")
+    async def handle_try(payload: dict[str, Any]) -> None:
+        ref = PullRequestRef.model_validate(payload["pr"])
+        if await settings.enabled(ref.repo):
+            asked = Asked.model_validate(payload["asked"])
+            await explainer.try_again(ref, asked, payload["before"])
+
     @queue.handler("fix")
     async def handle_fix(payload: dict[str, Any]) -> None:
         ref = PullRequestRef.model_validate(payload["pr"])
         if await settings.enabled(ref.repo):
-            await fixer.fix(ref, payload["ids"])
+            asked = payload["asked"]
+            await fixer.fix(ref, payload["ids"], Asked.model_validate(asked) if asked else None)
 
     @queue.handler("conflicts")
     async def handle_conflicts(payload: dict[str, Any]) -> None:
@@ -235,9 +202,12 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         app.include_router(SettingsPages(sessions, loaded, review_settings, auth, store).router())
         readers = Readers(loaded, auth)
         app.include_router(readers.router())
-        app.include_router(ReportPage(sessions, readers).router())
-        auth.announce()
         queue = JobQueue(sessions, concurrency=settings.worker_concurrency)
+        explainer = Explainer(sessions, loaded, store)
+        onboarding = Onboarding(sessions, loaded, settings.public_url, store)
+        commands = Commands(sessions, loaded, queue, explainer, onboarding)
+        app.include_router(ReportPage(sessions, readers, commands, review_settings).router())
+        auth.announce()
         register_handlers(
             queue,
             loaded,
@@ -247,9 +217,10 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
             Resolver(sessions, loaded, store),
             review_settings,
             Environments(sessions, loaded, store),
-            Explainer(sessions, loaded, store),
+            explainer,
             cleanup.Cleanup(sessions, loaded, settings.keep_pictures_days),
-            Onboarding(sessions, loaded, settings.public_url, store),
+            onboarding,
+            commands,
         )
         app.state.settings = settings
         app.state.sessions = sessions

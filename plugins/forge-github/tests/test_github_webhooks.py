@@ -106,13 +106,14 @@ async def test_commands(forge: GitHubForge) -> None:
     [event] = await deliver(forge, "issue_comment", issue_comment(body))
     assert isinstance(event, CommandIssued)
     assert (event.command, event.args, event.author) == ("fix", "all of it", "alice")
+    assert event.comment and (event.comment.id, event.comment.thread) == ("5", None)
     review = {
         "action": "submitted",
         "pull_request": {"number": 1},
         "review": {"user": ALICE, "body": "/reviewer review"},
     }
     [event] = await deliver(forge, "pull_request_review", review)
-    assert (event.command, event.args) == ("review", "")
+    assert (event.command, event.args, event.comment) == ("review", "", None)
 
 
 async def test_not_commands(forge: GitHubForge) -> None:

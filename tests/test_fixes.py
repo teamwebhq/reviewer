@@ -4,6 +4,7 @@ import pytest
 
 from pr_reviewer.app import register_handlers
 from pr_reviewer.cleanup import Cleanup
+from pr_reviewer.commands import Commands
 from pr_reviewer.conflicts import Resolver
 from pr_reviewer.domain import (
     AgentResult,
@@ -81,22 +82,26 @@ class App:
     """The job handlers, with a queue that runs until it is empty."""
 
     def __init__(self, sessions, plugins: Plugins, saved=None) -> None:
-        self.sessions = sessions
+        self.sessions, self.plugins = sessions, plugins
         self.queue = JobQueue(sessions)
         self.settings = ReviewSettingsStore(sessions)
         self.findings = Findings(sessions)
         parts = [
             part(sessions, plugins, saved=saved) for part in (Reviewer, Replier, Fixer, Resolver)
         ]
+        explainer = Explainer(sessions, plugins, saved)
+        onboarding = Onboarding(sessions, plugins)
+        self.commands = Commands(sessions, plugins, self.queue, explainer, onboarding)
         register_handlers(
             self.queue,
             plugins,
             *parts,
             self.settings,
             Environments(sessions, plugins, saved),
-            Explainer(sessions, plugins, saved),
+            explainer,
             Cleanup(sessions, plugins),
-            Onboarding(sessions, plugins),
+            onboarding,
+            self.commands,
         )  # type: ignore[arg-type]
 
     async def configure(self, **settings) -> None:

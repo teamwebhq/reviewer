@@ -120,6 +120,7 @@ class AppCheck:
             "author": pr.author,
             "url": pr.url,
             "base_branch": pr.base_branch,
+            "head_branch": pr.head_branch,
         }
         data = {
             "configured": app.env is not None,
@@ -140,9 +141,9 @@ class AppCheck:
         await self._comment(pr, data)
 
     async def _comment(self, pr: PullRequest, data: dict[str, Any]) -> None:
-        text = self._problem(pr, data) if data["problem"] else self._pages(pr, data["pages"])
-        if self._public_url:
-            url = await self._reports.link(pr.ref, self._public_url)
+        url = await self._reports.link(pr.ref, self._public_url) if self._public_url else ""
+        text = self._problem(pr, data) if data["problem"] else self._pages(pr, data["pages"], url)
+        if url:
             link = f"**[Open the report]({url})**: the change explained step by step, how the app "
             link += "looks and works with it, and everything I did here."
             text = f"{link}\n\n{text}".strip()
@@ -168,10 +169,11 @@ class AppCheck:
             text += "</details>"
         return text
 
-    def _image(self, picture: str) -> str:
-        return f'<img src="{self._public_url}/screenshots/{picture}.png" width="420">'
+    def _image(self, picture: str, report: str) -> str:
+        source = f"{self._public_url}/screenshots/{picture}.png"
+        return f'<a href="{report}#picture-{picture}"><img src="{source}" width="420"></a>'
 
-    def _pages(self, pr: PullRequest, pages: list[dict[str, Any]]) -> str:
+    def _pages(self, pr: PullRequest, pages: list[dict[str, Any]], url: str) -> str:
         if not any(page["changed"] for page in pages):
             return ""
         parts = ["**What changes in the app**"]
@@ -180,15 +182,13 @@ class AppCheck:
             if page["status"] >= 400:
                 title += f" now answers {page['status']}"
                 title += f", and {page['status_before']} before" if page["status_before"] else ""
-            if not self._public_url:
+            if not url:
                 parts.append(f"- {title}{' is new' if page['new'] else ''}")
             elif page["new"]:
-                parts.append(f"{title} (new)\n\n{self._image(page['after'])}")
+                parts.append(f"{title} (new)\n\n{self._image(page['after'], url)}")
             else:
-                parts.append(
-                    f"{title}\n\n| Before | After |\n|---|---|\n"
-                    f"| {self._image(page['before'])} | {self._image(page['after'])} |"
-                )
+                before, after = self._image(page["before"], url), self._image(page["after"], url)
+                parts.append(f"{title}\n\n| Before | After |\n|---|---|\n| {before} | {after} |")
         note = f"Pictures of {pr.head_sha[:7]}, compared with what it branched off from."
         if same := [f"`{page['route']}`" for page in pages if not page["changed"]]:
             note += f" No difference: {', '.join(same)}."

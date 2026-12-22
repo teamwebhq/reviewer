@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pr_reviewer.asked import Asked
 from pr_reviewer.db.models import FindingRow, ReviewRow
 from pr_reviewer.domain import (
     AgentTask,
@@ -20,7 +21,8 @@ from pr_reviewer.domain import (
     ThreadRef,
 )
 from pr_reviewer.environment import App, Environments
-from pr_reviewer.findings import OPEN, Findings
+from pr_reviewer.findings import FIXED, OPEN, REQUEST, Findings
+from pr_reviewer.items import IDEA
 from pr_reviewer.plugin_settings import PluginSettings
 from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from pr_reviewer.plugins.loader import Plugins
@@ -73,6 +75,32 @@ Suggested fix: {finding.proposed_fix or "(none)"}
     for comment in thread[1:]:  # the first one is the finding
         text += f"{'you' if comment.by_self else comment.author}: {comment.body}\n\n"
     return text + "</thread>\n"
+
+
+def assignment(finding: FindingRow, thread: list[ThreadComment], asked: Asked | None) -> str:
+    """What to do about one finding, or about something else that a person asked for."""
+    who = asked.who if asked else ""
+    if finding.origin is None:
+        text = f"\nYou made this comment. Fix the problem:\n\n{conversation(finding, thread)}"
+    elif finding.origin == REQUEST:
+        text = f"\nOn the pull request, {who} asks you to do this:\n\n"
+        text += f"<request>\n{finding.body}\n</request>\n"
+    else:
+        what = "make this improvement" if finding.category == IDEA else "solve this problem"
+        text = f"""
+You tried out the app as a user, and wrote this down. Now {who} asks you to {what}:
+
+<note>
+{finding.title}
+
+{finding.body}
+</note>
+"""
+        if finding.category == IDEA:
+            text += "\nMake it look and read like the rest of the app.\n"
+    if asked is None:
+        return text + UNPROMPTED
+    return text + (f"\nThey add: {asked.note}\n" if asked.note else "")
 
 
 def context(pr: PullRequest, app: App, policy: Policy) -> str:
@@ -233,6 +261,32 @@ def comment_of(pr: PullRequestRef, finding: FindingRow) -> CommentRef | None:
     return CommentRef(pr=pr, id=finding.comment_id, thread=thread)
 
 
+def outcome(
+    results: list[tuple[FindingRow, Fix, Patch | None]],
+    shas: list[str],
+    failed: list[FindingRow],
+    before: list[FindingRow],
+    waiting: list[FindingRow],
+) -> str:
+    """The answer to whoever asked for fixes: what became of each."""
+    remaining = iter(shas)
+    lines = []
+    for finding, fix, patch in results:
+        said = app_note(fix).strip().replace("\n", "\n  ")
+        did = f"fixed in {next(remaining)}" if patch else "nothing changed"
+        lines.append(f"- **{finding.title}**: {did}. {said}")
+    lines += [f"- **{f.title}**: I couldn't do this. My log says why." for f in failed]
+    lines += [f"- **{f.title}**: was fixed already, in {f.fixed_in}." for f in before]
+    count = len(shas)
+    text = f"I pushed {count} commit{'' if count == 1 else 's'}." if count else "I pushed nothing."
+    text += "\n\n" + "\n".join(lines)
+    if count:
+        text += "\n\nNow I review what I pushed, and I only write again if I find something."
+    if waiting:
+        text += f"\n\nThat is as much as I do at once. {len(waiting)} more are left: ask again."
+    return text
+
+
 class Fixer:
     """Fixes several findings at once: those it is sure about after a review, or all of them
     when somebody asks."""
@@ -266,34 +320,55 @@ class Fixer:
             return []
         return chosen
 
-    async def fix(self, ref: PullRequestRef, ids: list[str] | None) -> None:
-        """Fix the findings with these ids, or if None, every open one because someone asked."""
+    async def fix(
+        self, ref: PullRequestRef, ids: list[str] | None, asked: Asked | None = None
+    ) -> None:
+        """Fix the findings with these ids, or every open one. Whoever asked hears what came of
+        it. If nobody did, only the findings' own threads do."""
         try:
-            problem = await self._fix(ref, ids)
+            said = await self._fix(ref, ids, asked)
         except Exception:
             log.exception("could not fix findings on %s#%s", ref.repo.full_name, ref.number)
-            problem = "Something went wrong on my side. The reviewer's log has the details."
-        if problem and ids is None:
-            await self._plugins.forge.comment(ref, problem)
-        elif problem:
-            log.info("no automatic fixes on %s#%s: %s", ref.repo.full_name, ref.number, problem)
+            said = "Something went wrong on my side. The reviewer's log has the details."
+        if asked:
+            await asked.answer(self._plugins.forge, ref, said)
+        else:
+            log.info("automatic fixes on %s#%s: %s", ref.repo.full_name, ref.number, said)
 
-    async def _select(self, ref: PullRequestRef, ids: list[str] | None) -> list[FindingRow]:
-        found = [f for f in await self._findings.of(ref) if f.status == OPEN]
+    async def _select(
+        self, ref: PullRequestRef, ids: list[str] | None, asked: Asked | None
+    ) -> tuple[list[FindingRow], list[FindingRow]]:
+        """What to fix now, and what has to wait because it is too much at once."""
+        found = await self._findings.of(ref)
         found.sort(key=lambda f: (-f.severity, -f.confidence))
+        most = MAX_AT_ONCE
         if ids is None:
-            return found[:MAX_AT_ONCE]
-        left = MAX_AUTOMATIC_PER_PR - (await self._findings.state(ref)).automatic_fixes
-        return [f for f in found if f.id in ids][: max(0, min(MAX_AT_ONCE, left))]
+            chosen = [f for f in found if f.status == OPEN]
+        elif asked:  # by name, so it doesn't matter if someone had dismissed it
+            chosen = [f for f in found + await self._findings.asked_for(ref) if f.id in ids]
+        else:
+            chosen = [f for f in found if f.id in ids and f.status == OPEN]
+            done = (await self._findings.state(ref)).automatic_fixes
+            most = max(0, min(MAX_AT_ONCE, MAX_AUTOMATIC_PER_PR - done))
+        return chosen[:most], chosen[most:]
 
-    async def _fix(self, ref: PullRequestRef, ids: list[str] | None) -> str | None:
-        """Returns what to tell people if nothing could be done."""
+    async def _fix(self, ref: PullRequestRef, ids: list[str] | None, asked: Asked | None) -> str:
+        """Returns what to tell people about it."""
         forge = self._plugins.forge
         policy = await self._settings.policy(ref.repo)
-        chosen = await self._select(ref, ids)
+        chosen, waiting = await self._select(ref, ids, asked)
+        # With a note, someone wants more than what was done.
+        before = [f for f in chosen if f.status == FIXED and not (asked and asked.note)]
+        chosen = [f for f in chosen if f not in before]
         if not chosen:
+            if before:
+                listed = "\n".join(f"- **{f.title}**: fixed in {f.fixed_in}" for f in before)
+                return (
+                    f"That was done already:\n\n{listed}\n\nIf something is still wrong, say what "
+                    "after the name, as in `/reviewer fix T1 the total is still off`."
+                )
             return "There are no open findings to fix."
-        if ids is not None:
+        if asked is None:
             state = await self._findings.state(ref)
             count = state.automatic_fixes + len(chosen)
             await self._findings.update_state(ref, automatic_fixes=count)
@@ -302,25 +377,23 @@ class Fixer:
             if problem := cannot_push(pr):
                 return f"I can't push fixes to this pull request, because {problem}."
             results: list[tuple[FindingRow, Fix, Patch | None]] = []
+            failed: list[FindingRow] = []
             async with self._environments.open(pr) as app:
                 await app.start()
                 for finding in chosen:
                     thread: list[ThreadComment] = []
                     if finding.thread_id:
                         thread = await forge.get_thread(ThreadRef(pr=ref, id=finding.thread_id))
-                    prompt = (
-                        "\nYou made this comment. Fix the problem:\n\n"
-                        + conversation(finding, thread)
-                        + (UNPROMPTED if ids is not None else "")
-                    )
+                    prompt = assignment(finding, thread, asked)
                     try:
                         fix, patch = await make_fix(app, pr, policy, finding, prompt)
                     except AgentFailed as exc:  # the others may still work out
                         log.warning("could not fix finding %s: %s", finding.id, exc)
+                        failed.append(finding)
                         continue
                     results.append((finding, fix, patch))
             if not results:
-                return "I couldn't fix any of the open findings. The reviewer's log says why."
+                return "I couldn't fix it. The reviewer's log says why."
             try:
                 patches = [patch for _, _, patch in results if patch]
                 commits = await forge.push(pr, patches) if patches else []
@@ -329,8 +402,9 @@ class Fixer:
                 continue
             except UnsupportedOperation as exc:
                 return f"I couldn't push the fixes: {exc}."
-            await self._report(pr, results, [c.sha for c in commits], unprompted=ids is not None)
-            return None
+            shas = [c.sha for c in commits]
+            await self._report(pr, results, shas, unprompted=asked is None)
+            return outcome(results, shas, failed, before, waiting)
         return "The branch keeps moving while I work on it. Ask again when it has settled."
 
     async def _report(

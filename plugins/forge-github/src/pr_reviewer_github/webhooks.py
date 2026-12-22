@@ -85,11 +85,12 @@ def translate(
             issue = payload["issue"]
             if "pull_request" not in issue:
                 return []
-            return _command(delivery_id, payload, issue["number"], payload["comment"])
+            pr = PullRequestRef(repo=repo_ref(payload), number=issue["number"])
+            at = CommentRef(pr=pr, id=str(payload["comment"]["id"]))
+            return _command(delivery_id, pr, payload["comment"], at)
         case "pull_request_review" if action == "submitted" and not is_bot(payload):
-            return _command(
-                delivery_id, payload, payload["pull_request"]["number"], payload["review"]
-            )
+            pr = PullRequestRef(repo=repo_ref(payload), number=payload["pull_request"]["number"])
+            return _command(delivery_id, pr, payload["review"], None)  # it takes no reactions
         case "push":
             ref = payload["ref"]
             if payload.get("deleted") or not ref.startswith("refs/heads/"):
@@ -108,7 +109,7 @@ def translate(
 
 
 def _command(
-    delivery_id: str, payload: dict[str, Any], number: int, comment: dict[str, Any]
+    delivery_id: str, pr: PullRequestRef, comment: dict[str, Any], at: CommentRef | None
 ) -> list[ForgeEvent]:
     match = _COMMAND.search((comment.get("body") or "").replace("\r\n", "\n"))
     if not match:
@@ -116,9 +117,10 @@ def _command(
     return [
         CommandIssued(
             delivery_id=delivery_id,
-            pr=PullRequestRef(repo=repo_ref(payload), number=number),
+            pr=pr,
             author=comment["user"]["login"],
             command=match[1].lower(),
             args=match[2].strip(),
+            comment=at,
         )
     ]

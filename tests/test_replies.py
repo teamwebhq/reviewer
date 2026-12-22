@@ -86,11 +86,11 @@ class Conversation:
         self.forge.replies.append((self.thread, ThreadComment(author=author, body=body)))
         before = len(self.forge.comments)
         comment = CommentRef(pr=REF, id="99", thread=self.thread)
-        await self.replier.handle(
-            CommentReplied(
-                delivery_id="d", comment=comment, in_reply_to=comment, author=author, body=body
-            )
+        event = CommentReplied(
+            delivery_id="d", comment=comment, in_reply_to=comment, author=author, body=body
         )
+        await self.replier.acknowledge(event)
+        await self.replier.handle(event)
         said = self.forge.comments[before:]
         assert all(ref.thread == self.thread for ref, _ in said) and len(said) <= 1
         return said[0][1] if said else ""
