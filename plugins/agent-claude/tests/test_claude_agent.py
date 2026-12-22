@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 from pr_reviewer_claude import ClaudeAgent
+from pr_reviewer_claude.agent import DEFAULT_MODEL
 from pr_reviewer_claude.cli import parse
 
 from pr_reviewer.domain import AgentResult, Resources, Sandbox, Skill
@@ -73,7 +74,7 @@ async def test_review_gets_a_shell_but_no_edit_tools(
 ) -> None:
     args = init(await agent.run(provider, sandbox, task("hi")))["args"]
     assert args["--tools"] == "Read,Grep,Glob,Bash,Skill"
-    assert "--model" not in args and "--max-budget-usd" not in args
+    assert args["--model"] == DEFAULT_MODEL and "--max-budget-usd" not in args
 
 
 async def test_skills_are_where_claude_looks(
@@ -100,7 +101,9 @@ async def test_task_settings_reach_the_cli(
     fake_cli: Path, provider: FakeSandboxProvider, sandbox: Sandbox
 ) -> None:
     agent = ClaudeAgent({"api_key": "sk-ant-api", "model": "sonnet"})
-    first = init(await agent.run(provider, sandbox, task("hi")))
+    result = await agent.run(provider, sandbox, task("hi"))
+    assert result.usage.model == "sonnet"
+    first = init(result)
     assert first["args"]["--model"] == "sonnet"
     assert "ANTHROPIC_API_KEY" in first["env"]
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in first["env"]

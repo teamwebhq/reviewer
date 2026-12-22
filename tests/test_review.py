@@ -18,7 +18,7 @@ from pr_reviewer.fixes import Fixer
 from pr_reviewer.jobs import JobQueue
 from pr_reviewer.plugins.loader import Plugins
 from pr_reviewer.replies import Replier
-from pr_reviewer.review import Reviewer, ReviewFailed
+from pr_reviewer.review import MAX_LOOKS, Reviewer, ReviewFailed
 from pr_reviewer.review_settings import (
     DEFAULTS,
     Kind,
@@ -43,6 +43,38 @@ async def test_review(
     assert [s.state for _, s in forge.statuses] == [CheckState.RUNNING, CheckState.NEUTRAL]
     assert forge.statuses[-1][1].title == "1 open finding"
     assert await plugins.sandbox.list(labels={}) == []
+
+
+async def test_looks_again_until_nothing_is_new(
+    reviewer: Reviewer, forge: LocalForge, agent: WatchingAgent
+) -> None:
+    second = {**FINDING, "title": "Second"}
+    agent.more = [{"summary": "Two problems.", "findings": [second]}]
+    review = await reviewer.review(REF)
+    assert review and (review.model, review.cost_usd, review.summary) == (
+        "fake-1",
+        1.0,
+        "Changes add.",
+    )
+    assert "Second" not in agent.looks[0] and "Subtracts" in agent.looks[0]
+    assert "Second" in agent.looks[1] and len(agent.looks) == 2
+    [(_, _, findings)] = forge.reviews
+    assert [f.title for f in findings] == ["Subtracts", "Second"]
+    # One that never stops finding things has to stop, too, and what isn't shown doesn't count.
+    agent.more = [{"summary": "x", "findings": [{**FINDING, "title": str(n)}]} for n in range(9)]
+    await reviewer.review(REF, force=True)
+    assert len(agent.looks) == 2 + MAX_LOOKS - 1
+    agent.more = [{"summary": "x", "findings": [{**FINDING, "severity": 1}]}] * 9
+    await reviewer.review(REF, force=True)
+    assert len(agent.looks) == 2 + MAX_LOOKS
+
+
+async def test_a_failed_second_look_loses_nothing(
+    reviewer: Reviewer, forge: LocalForge, agent: WatchingAgent
+) -> None:
+    agent.more = [None]
+    assert await reviewer.review(REF)
+    assert len(forge.reviews[0][2]) == 1
 
 
 async def test_a_commit_is_reviewed_once_unless_forced(

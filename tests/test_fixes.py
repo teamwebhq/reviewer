@@ -28,7 +28,7 @@ from pr_reviewer.replies import Replier
 from pr_reviewer.review import Reviewer
 from pr_reviewer.review_settings import Autofix, ReviewSettings, ReviewSettingsStore
 from pr_reviewer.workspace import execute
-from tests.conftest import FINDING, REF, REPO, LocalForge, WatchingAgent, git
+from tests.conftest import FINDING, REF, REPO, LocalForge, WatchingAgent, git, is_later_look
 
 
 class WorkingAgent(WatchingAgent):
@@ -248,7 +248,7 @@ def reviewing(agent: WorkingAgent, *rounds: list[dict]) -> list[str]:
     run = agent.run
 
     async def scripted(sandboxes, sandbox, task: AgentTask) -> AgentResult:
-        if task.kind is AgentTaskKind.REVIEW:
+        if task.kind is AgentTaskKind.REVIEW and not is_later_look(task):
             found = rounds[min(len(prompts), len(rounds) - 1)]
             agent.responses["review"] = {"summary": "Adds add().", "findings": found}
             prompts.append(task.prompt)

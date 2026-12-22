@@ -44,7 +44,7 @@ v1 ships one plugin of each kind: **GitHub**, **Railway Sandboxes**, **Claude Co
 | Language | Python 3.14, `uv` |
 | Web | FastAPI + Jinja + HTMX; Cytoscape.js for graphs (pinned CDN, no front-end build) |
 | Forge plugin (v1) | **GitHub**: `githubkit` (App auth, REST + GraphQL, async) |
-| Agent plugin (v1) | **Claude Code**: headless `claude -p` inside the sandbox; `claude-agent-sdk` in the control plane for light, tool-less calls. Default model `claude-opus-5-5`, configurable. Auth: `ANTHROPIC_API_KEY` (recommended for teams and orgs) or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` (individuals using their own subscription) |
+| Agent plugin (v1) | **Claude Code**: headless `claude -p` inside the sandbox; `claude-agent-sdk` in the control plane for light, tool-less calls. Default model `claude-opus-5-6`, configurable. Auth: `ANTHROPIC_API_KEY` (recommended for teams and orgs) or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` (individuals using their own subscription) |
 | Sandbox plugin (v1) | **Railway Sandboxes**, written in **TypeScript** on Railway's official sandbox SDK, run as an out-of-process plugin (see below) |
 | Storage plugin (v1) | **S3-compatible**, pointed at the Railway bucket; local disk for development |
 | Deployment (v1) | **Railway IaC in TypeScript** (`.railway/railway.ts`, GA), Dockerfile build from this repo |
@@ -134,7 +134,7 @@ class ArtifactStore(Protocol):               # v1: s3 (Railway bucket)
   - a `describe` handshake that returns the kind, the capabilities and the setup steps.
 
   A generic Python proxy implements the Protocol by forwarding to the process, so the core can't tell the difference. **The Railway sandbox plugin is the first out-of-process plugin:** TypeScript on Railway's official SDK, which holds one connection per sandbox (faster than the HTTP API). It's started once, kept alive, and restarted if it crashes.
-- **Selection:** the deployment's config picks one active plugin per kind (`FORGE=github`, `SANDBOX=railway`, `AGENT=claude`, `STORE=s3`). A repo's `.reviewer.yml` can override the agent and model (`agent: { name: claude, model: claude-opus-5-5 }`). The data model carries a `forge` column on every forge-owned row, so running several forges at once can come later without a migration.
+- **Selection:** the deployment's config picks one active plugin per kind (`FORGE=github`, `SANDBOX=railway`, `AGENT=claude`, `STORE=s3`). A repo's `.reviewer.yml` can override the agent and model (`agent: { name: claude, model: claude-opus-5-6 }`). The data model carries a `forge` column on every forge-owned row, so running several forges at once can come later without a migration.
 - **Conformance suites:** one pytest suite per kind (`tests/conformance/forge`, `sandbox`, `agent`) that any plugin, in-process or out-of-process, must pass. Core tests run against in-memory fakes of every kind.
 - **Capabilities, not names:** the core branches on capabilities (`SNAPSHOT`, `FORK`, `PUBLIC_URL`, `THREAD_RESOLVE`, `CHECKS`, `STRUCTURED_OUTPUT`, …), never on `if provider == "railway"`. Features degrade cleanly. For example, a sandbox without `SNAPSHOT` reruns setup each time, and a forge without `THREAD_RESOLVE` replies "resolved" instead.
 

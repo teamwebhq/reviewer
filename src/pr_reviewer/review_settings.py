@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pr_reviewer.db.models import ReviewSettingsRow, SkillFileRow, SkillRow, utcnow
-from pr_reviewer.domain import Finding, RepoRef, Skill
+from pr_reviewer.domain import RepoRef, Skill
 
 DEFAULTS = ""  # the scope of the defaults. A repository's is "forge:owner/name".
 CUSTOM = "custom"  # the category of findings that the user's own instructions ask for
@@ -141,6 +141,14 @@ BUILT_IN = ReviewSettings(
 )
 
 
+class Judged(Protocol):
+    """A finding, as far as these settings care."""
+
+    category: str
+    severity: int
+    confidence: int
+
+
 class Policy(BaseModel):
     """What applies to one repository, with the defaults filled in."""
 
@@ -159,7 +167,7 @@ class Policy(BaseModel):
         custom = self.instructions or self.skills or not self.kinds
         return [*(k.value for k in self.kinds), *([CUSTOM] if custom else [])]
 
-    def wants(self, finding: Finding) -> bool:
+    def wants(self, finding: Judged) -> bool:
         """Whether to post it. The agent is told these limits too, but doesn't always obey."""
         limits = PICKINESS[self.pickiness]
         if finding.category not in self.categories or finding.confidence < limits.min_confidence:

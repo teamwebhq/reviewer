@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,6 +13,7 @@ from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
 from pr_reviewer.domain import (
     AgentResult,
     AgentTask,
+    AgentUsage,
     CloneCredentials,
     PullRequest,
     PullRequestRef,
@@ -54,12 +56,28 @@ class LocalForge(FakeForge):
         return CloneCredentials(url=f"file://{self.path}")
 
 
+USAGE = AgentUsage(input_tokens=10, output_tokens=1, cost_usd=0.5, model="fake-1")
+
+
+def is_later_look(task: AgentTask) -> bool:
+    return "Another reviewer" in task.prompt
+
+
 class WatchingAgent(FakeAgent):
     """Records what the checkout looks like when the agent starts."""
 
     diff = ""
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.looks: list[str] = []  # the prompts of the later looks at the same commit
+        self.more: list[Any] = []  # what those find
+
     async def run(self, sandboxes, sandbox, task: AgentTask) -> AgentResult:
+        if is_later_look(task):
+            self.looks.append(task.prompt)
+            output = self.more.pop(0) if self.more else {"summary": "Changes add.", "findings": []}
+            return AgentResult(ok=output is not None, output=output, usage=USAGE)
         base = task.prompt.split("git diff ")[1].split(" ")[0]
         seen = await execute(sandboxes, sandbox, f"cd {task.workdir} && git diff {base} HEAD")
         self.diff = seen.stdout

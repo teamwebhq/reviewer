@@ -92,6 +92,11 @@ Instructions from the people who run this reviewer:
 
 
 FIX_RULES = """
+First work out the whole rule that is broken. The comment may only give one example of it, so see
+where else the code, its comments or its callers state the rule. Solve all of that, and check your
+change with values just below, at and just above each limit, and with two requests at once if it
+reads something and then acts on it.
+
 Change only what this one fix needs, in the style of the code around it. Update or add a test if
 the repository has tests for this code. Run the relevant tests or a quick check if you can.
 

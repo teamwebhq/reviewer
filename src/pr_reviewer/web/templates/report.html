@@ -86,7 +86,7 @@ section + section { margin-top: 4rem !important; }
 {% set changed_pages = app.data.pages | selectattr("changed") | list | length if app else 0 %}
 <div class="head"><div>
 <h1>{{ about.title or "Pull request" }}</h1>
-{% if about.author %}<p class="muted">By {{ about.author }}, into {{ about.base_branch }}{% if latest %}. Reviewed at <code>{{ latest.head_sha[:7] }}</code>{% endif %}</p>{% endif %}
+{% if about.author %}<p class="muted">By {{ about.author }}, into {{ about.base_branch }}{% if latest %}. Reviewed at <code>{{ latest.head_sha[:7] }}</code>{% if latest.model %} by {{ latest.model }}{% endif %}{% endif %}</p>{% endif %}
 <p class="facts">
 {% if not latest %}<span class="tag">Review in progress</span>
 {% elif open_count %}<span class="tag open">{{ open_count }} open finding{{ "" if open_count == 1 else "s" }}</span>

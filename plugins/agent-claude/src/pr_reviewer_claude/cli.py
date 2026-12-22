@@ -58,6 +58,11 @@ def environment(oauth_token: str, api_key: str, config_dir: str) -> dict[str, st
     return env
 
 
+def _main_model(usage: dict[str, Any]) -> str | None:
+    """The one that did most of the work: the CLI may give small jobs to another."""
+    return max(usage, key=lambda name: usage[name].get("costUSD") or 0, default=None)
+
+
 def parse(output: str, *, exit_code: int, stderr: str = "") -> AgentResult:
     """Turn the stream-json output of a run into a result. Never raises."""
     result: dict[str, Any] | None = None
@@ -87,6 +92,7 @@ def parse(output: str, *, exit_code: int, stderr: str = "") -> AgentResult:
         ),
         output_tokens=tokens.get("output_tokens") or 0,
         cost_usd=result.get("total_cost_usd"),
+        model=_main_model(result.get("modelUsage") or {}),
     )
     answer = result.get("structured_output")
     error = None

@@ -127,6 +127,7 @@ class ReviewRow(Base):
     summary: Mapped[str] = mapped_column(Text)
     input_tokens: Mapped[int] = mapped_column(Integer)
     output_tokens: Mapped[int] = mapped_column(Integer)
+    model: Mapped[str | None] = mapped_column(String(100))  # unknown for the oldest
     cost_usd: Mapped[float | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

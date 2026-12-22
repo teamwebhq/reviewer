@@ -104,7 +104,7 @@ async def test_second_attempt(app: App, agent: WorkingAgent, monkeypatch) -> Non
     await app.configure(explain=True)
     await app.opened()
     _, html = await page(app)
-    assert "It changes add." in html and "$1.00" in html
+    assert "It changes add." in html and "$1.50" in html  # with the second look of the review
 
 
 async def test_link_is_posted_and_stays(app: App, plugins, forge: LocalForge) -> None:

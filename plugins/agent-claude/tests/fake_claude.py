@@ -21,7 +21,8 @@ token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or os.environ["ANTHROPIC_API_K
 def result(**extra):
     base = {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 0.01}
     usage = {"input_tokens": 1, "cache_read_input_tokens": 9, "output_tokens": 5}
-    print(json.dumps({**base, "usage": usage, **extra}))
+    models = {args["--model"]: {"costUSD": 0.009}, "small": {"costUSD": 0.001}}
+    print(json.dumps({**base, "usage": usage, "modelUsage": models, **extra}))
 
 
 print(json.dumps({"type": "system", "subtype": "init", "args": args, "env": sorted(os.environ)}))

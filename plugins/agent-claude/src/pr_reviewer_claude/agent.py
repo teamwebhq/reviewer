@@ -14,6 +14,8 @@ from pr_reviewer.domain import AgentResult, AgentTask, Sandbox, SetupField, Setu
 from pr_reviewer.plugins import Capability, PluginError, SandboxProvider
 from pr_reviewer_claude import cli
 
+# Fixed, because the default of the CLI depends on its version and the subscription.
+DEFAULT_MODEL = "claude-opus-5-6"
 COMPLETE_TIMEOUT_S = 180
 # Where the official installer puts the CLI. A sandbox image may have it elsewhere on the PATH.
 PATH_PREFIX = 'export PATH="$PATH:$HOME/.local/bin"'
@@ -27,7 +29,7 @@ class ClaudeAgent:
         options = options or {}
         self._oauth_token = options.get("oauth_token", "").strip()
         self._api_key = options.get("api_key", "").strip()
-        self._model = options.get("model") or None
+        self._model = options.get("model", "").strip() or DEFAULT_MODEL
         # For `complete`, which runs in the control plane.
         self._cli_path = options.get("cli_path") or "claude"
 
@@ -63,8 +65,8 @@ class ClaudeAgent:
                         label="Model",
                         secret=False,
                         required=False,
-                        help="For example `opus` or `sonnet`. Leave empty for Claude Code's "
-                        "default.",
+                        help=f"For example `sonnet`, which costs less. Leave empty for "
+                        f"`{DEFAULT_MODEL}`.",
                     )
                 ],
             ),

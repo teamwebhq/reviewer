@@ -220,6 +220,16 @@ class AgentUsage(_Model):
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float | None = None
+    model: str | None = None  # what did the work, as the agent calls it
+
+    def plus(self, other: AgentUsage) -> AgentUsage:
+        costs = [c for c in (self.cost_usd, other.cost_usd) if c is not None]
+        return AgentUsage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            cost_usd=sum(costs) if costs else None,
+            model=other.model or self.model,
+        )
 
 
 class AgentResult(_Model):

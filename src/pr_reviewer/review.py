@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -16,6 +17,7 @@ from pr_reviewer.domain import (
     AgentResult,
     AgentTask,
     AgentTaskKind,
+    AgentUsage,
     CheckState,
     CheckStatus,
     Finding,
@@ -40,6 +42,7 @@ from pr_reviewer.review_settings import (
 from pr_reviewer.workspace import WORKDIR
 
 log = logging.getLogger(__name__)
+MAX_LOOKS = 3
 HOW_TO_REPLY = "<sub>Reply to a comment to ask about it, dismiss it, or have me fix it.</sub>"
 
 
@@ -83,6 +86,20 @@ class ReviewOutput(BaseModel):
     )
 
 
+HOW_TO_LOOK = """
+Go through every changed function, query, condition and template, one at a time, also after you
+have found something. For each, ask:
+
+- Which values can reach it? Try missing, unknown, zero, negative, repeated and very large ones.
+- For each condition: what is the rule it stands for, and does another part of the code, a comment
+  or a name state that rule too? Work out the result just below, at and just above the limit, and
+  compare.
+- What if it runs twice, at the same time as itself or as the code next to it, or stops halfway?
+- Is what it read still true when it acts on it?
+- What does a person see when it refuses or fails?
+"""
+
+
 def output_schema(policy: Policy) -> dict[str, Any]:
     schema = ReviewOutput.model_json_schema()
     schema["$defs"]["ReportedFinding"]["properties"]["category"]["enum"] = policy.categories
@@ -120,7 +137,9 @@ its conflicts were resolved.
         listed = "\n".join(f"- {f.file}:{f.line} {f.title}\n  {f.body}" for f in own.solves)
         text += f"""
 They are meant to solve the problems below. Check for each that it is really gone, everywhere it
-occurs, and not just hidden. If it isn't, report what is still wrong as a finding.
+occurs, and not just hidden. A fix often covers only the example that the problem was described
+with: work out the whole rule that was broken, and test the new code against that, not against the
+example. If something is still wrong, report that as a finding.
 
 {listed}
 """
@@ -155,7 +174,7 @@ def prompt(
 
 Read the surrounding code, and callers of what changed, before you decide. Where a quick command
 can settle a doubt, run it.
-{about_app}
+{HOW_TO_LOOK}{about_app}
 How picky to be: {limits.label.lower()}. {limits.description} Findings with a severity below
 {limits.min_severity} or a confidence below {limits.min_confidence} will not be shown to anyone.
 Rate each finding honestly rather than to pass that bar.
@@ -219,6 +238,52 @@ kind of thing where the same reason applies:
     return text
 
 
+def another_look(found: list[ReportedFinding]) -> str:
+    listed = "\n".join(f"- {f.file}:{f.line} {f.title}\n  {f.body}" for f in found)
+    return f"""
+Another reviewer has been through this already and reported what is below. Reviewers miss things,
+so your job is to find what this one missed. Look yourself, from the start, and give extra care to
+what the list says nothing about. Report only what is new: neither the same problem in other words
+nor another effect of the same cause. Your summary has to be about the pull request as a whole,
+with these findings included. It replaces the other one, so don't mention the other reviewer.
+
+{listed or "(It found nothing.)"}
+"""
+
+
+async def look_until_done(
+    run: Callable[[str, dict[str, Any]], Awaitable[AgentResult]], prompt: str, policy: Policy
+) -> tuple[ReviewOutput, AgentUsage]:
+    """Have it reviewed, again and again until a look finds nothing new that is worth showing. One
+    look is never thorough: the same commit gives other findings each time."""
+    whole, spent = ReviewOutput(summary="", findings=[]), AgentUsage()
+    for turn in range(MAX_LOOKS):
+        try:
+            result = await run(
+                prompt + (another_look(whole.findings) if turn else ""), output_schema(policy)
+            )
+            spent = spent.plus(result.usage)
+            if not result.ok:
+                raise ReviewFailed(result.error or "the agent failed")
+            try:
+                output = ReviewOutput.model_validate(result.output)
+            except ValidationError as exc:
+                raise ReviewFailed(f"the agent's answer doesn't fit the schema: {exc}") from exc
+        except (ReviewFailed, PluginError) as exc:
+            if not turn:
+                raise
+            log.warning("look %d failed; keeping what the others found: %s", turn + 1, exc)
+            break
+        whole = ReviewOutput(
+            summary=output.summary,
+            findings=whole.findings + output.findings,
+            fixed_earlier=sorted({*whole.fixed_earlier, *output.fixed_earlier}),
+        )
+        if turn and not any(policy.wants(f) for f in output.findings):
+            break
+    return whole, spent
+
+
 class Reviewer:
     def __init__(
         self,
@@ -265,14 +330,7 @@ class Reviewer:
     async def _review(self, pr: PullRequest, since: str | None) -> ReviewRow:
         policy = await self._settings.policy(pr.ref.repo)
         earlier = await self._findings.of(pr.ref)
-        result = await self._run_agent(pr, policy, earlier, since)
-        if not result.ok:
-            raise ReviewFailed(result.error or "the agent failed")
-        try:
-            output = ReviewOutput.model_validate(result.output)
-        except ValidationError as exc:
-            raise ReviewFailed(f"the agent's answer doesn't fit the schema: {exc}") from exc
-
+        output, usage = await self._run_agent(pr, policy, earlier, since)
         findings = [
             Finding(id=uuid4().hex, **{**f.model_dump(), "file": f.file.removeprefix("./")})
             for f in output.findings
@@ -302,9 +360,10 @@ class Reviewer:
             head_sha=pr.head_sha,
             own_work=since is not None,
             summary=output.summary,
-            input_tokens=result.usage.input_tokens,
-            output_tokens=result.usage.output_tokens,
-            cost_usd=result.usage.cost_usd,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            cost_usd=usage.cost_usd,
+            model=usage.model,
             created_at=utcnow(),
             findings=[
                 FindingRow(
@@ -323,7 +382,8 @@ class Reviewer:
         count = len(findings)
         found = f"{count} finding{'' if count == 1 else 's'}" if count else "nothing to report"
         what = "my own changes up to " if since else ""
-        await self._reports.log(pr.ref, f"Reviewed {what}{pr.head_sha[:7]}: {found}")
+        by = f" with {usage.model}" if usage.model else ""
+        await self._reports.log(pr.ref, f"Reviewed {what}{pr.head_sha[:7]}{by}: {found}")
         if not since:
             await self._findings.update_state(pr.ref, own_rounds=0)
         still_open = by_status(earlier, OPEN)
@@ -333,7 +393,7 @@ class Reviewer:
 
     async def _run_agent(
         self, pr: PullRequest, policy: Policy, earlier: list[FindingRow], since: str | None
-    ) -> AgentResult:
+    ) -> tuple[ReviewOutput, AgentUsage]:
         learned = await self._findings.lessons(pr.ref.repo, besides=pr.ref.number)
         lessons = [finding for finding, _ in learned]
         async with self._environments.open(pr) as app:
@@ -345,15 +405,20 @@ class Reviewer:
                 listed = await space.execute(f"cd {WORKDIR} && git rev-list {since}..HEAD")
                 commits = set(listed.stdout.split())
                 own = OwnWork(since, [f for f in earlier if f.fixed_in in commits])
-            return await space.run_agent(
-                AgentTask(
-                    kind=AgentTaskKind.REVIEW,
-                    workdir=WORKDIR,
-                    prompt=prompt(pr, space.merge_base, earlier, lessons, policy, about_app, own),
-                    output_schema=output_schema(policy),
-                    skills=policy.skills,
+
+            async def run(text: str, schema: dict[str, Any]) -> AgentResult:
+                return await space.run_agent(
+                    AgentTask(
+                        kind=AgentTaskKind.REVIEW,
+                        workdir=WORKDIR,
+                        prompt=text,
+                        output_schema=schema,
+                        skills=policy.skills,
+                    )
                 )
-            )
+
+            text = prompt(pr, space.merge_base, earlier, lessons, policy, about_app, own)
+            return await look_until_done(run, text, policy)
 
     async def _settle_fixed(self, pr: PullRequest, fixed: list[FindingRow]) -> None:
         for finding in fixed:
