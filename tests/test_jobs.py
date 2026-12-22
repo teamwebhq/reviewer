@@ -126,3 +126,13 @@ async def test_workers_process_queue(sessions) -> None:
             await done.wait()
     finally:
         await queue.stop()
+
+
+async def test_busy_counts_what_is_running_or_due(sessions) -> None:
+    queue = JobQueue(sessions)
+    await queue.enqueue("tidy", delay_s=3600)
+    assert await queue.busy() == 0
+    await queue.enqueue("work")
+    assert await queue.busy() == 1
+    assert await queue._claim()
+    assert await queue.busy() == 1

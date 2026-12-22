@@ -42,6 +42,7 @@ class SetupWizard:
     def router(self) -> APIRouter:
         router = APIRouter(prefix="/setup", include_in_schema=False)
         router.add_api_route("", self.index, methods=["GET"])
+        router.add_api_route("/status", self.status, methods=["GET"])
         router.add_api_route("/{kind}/{step_id}", self.submit, methods=["POST"])
         router.add_api_route("/{kind}/{step_id}/callback", self.callback, methods=["GET"])
         return router
@@ -88,6 +89,17 @@ class SetupWizard:
             steps = [self._view(step, saved, fixed) for step in plugin.setup_steps()]
             sections.append((kind, plugin.name, steps))
         return render("setup.html", sections=sections)
+
+    async def status(self, request: Request) -> dict[str, dict[str, bool]]:
+        """Which steps are done, by kind of plugin. For the installer in deploy/railway."""
+        self.auth.require(request)
+        done: dict[str, dict[str, bool]] = {}
+        for kind in KINDS:
+            plugin: Plugin = getattr(self.plugins, kind)
+            saved = await self.store.get(kind, getattr(self.settings, kind))
+            fixed = self.settings.plugin_options(kind)
+            done[kind] = {s.id: self._view(s, saved, fixed).done for s in plugin.setup_steps()}
+        return done
 
     @staticmethod
     def _view(step: SetupStep, saved: dict[str, str], fixed: dict[str, str]) -> StepView:

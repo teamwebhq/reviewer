@@ -1,27 +1,34 @@
 ---
-title: Updates and backups
-description: Install a newer version, back up the database, and remove the reviewer.
+title: Upgrades and backups
+description: Get a newer version, back up the database, and remove the reviewer.
 weight: 1
 ---
 
-## Update
+## Upgrade
 
-In your checkout:
+Run the command that you installed it with:
 
 ```sh
-git pull
-(cd deploy/railway && npm install)
-railway config apply --file deploy/railway/railway.ts
-railway up --ci --service reviewer
+curl -fsSL https://pr-reviewer-docs.up.railway.app/install.sh | sh
 ```
 
-The third command shows what would change in your project. Usually that is nothing. The database is updated when the new version starts.
+It finds your reviewer, shows what is new, and asks before it does anything. Then it:
 
-If you use a new computer or a new checkout, first run `railway link` there, and choose the project and `production`.
+1. waits until the reviewer has finished what it is working on, or goes ahead if you prefer;
+2. makes a backup of the volume;
+3. builds the new version and starts it. If it doesn't start, the old one keeps running.
+
+Your settings stay as they are, also variables that you added in the Railway dashboard. If an upgrade would delete or replace something in your project, it stops and says so.
+
+There is one copy of the service, so it is down for a moment. If a pull request is opened just then, GitHub doesn't tell the reviewer again. Comment `/reviewer review` on it.
 
 {{< callout type="info" >}}
-There is one copy of the service, so it is down for a moment, and GitHub doesn't send webhooks again by itself. If a pull request was opened just then, comment `/reviewer review`. Reviews that were interrupted start again by themselves.
+To upgrade from a script, add `--yes`: `curl -fsSL … | sh -s -- --yes`. It then asks nothing. To get a certain version, set `REVIEWER_REF` to its commit, tag or branch.
 {{< /callout >}}
+
+### Go back to the version before
+
+In Railway, open the `reviewer` service and its **Deployments**, and choose **Rollback** on the previous one. If the new version changed the database, restore the backup too.
 
 ## Back up
 

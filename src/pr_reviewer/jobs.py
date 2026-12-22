@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from pr_reviewer.db.models import Job, utcnow
@@ -98,6 +98,13 @@ class JobQueue:
             job_id = job.id
         self._wakeup.set()
         return job_id
+
+    async def busy(self) -> int:
+        """How many jobs are running or due. One for later, such as the daily cleanup, isn't."""
+        due = (Job.status == "queued") & (Job.run_after <= utcnow())
+        async with self._sessions() as session:
+            count = select(func.count()).select_from(Job).where((Job.status == "running") | due)
+            return await session.scalar(count) or 0
 
     async def recover(self) -> int:
         """Re-queue jobs a previous process left running."""

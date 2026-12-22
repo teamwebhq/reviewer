@@ -250,6 +250,7 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         return {
             "status": "ok",
             "version": __version__,
+            "busy": await request.app.state.queue.busy(),
             "plugins": {kind: getattr(p, kind).name for kind in KINDS},
         }
 

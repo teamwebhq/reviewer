@@ -3,7 +3,7 @@ project:
   root: ../
   type: python-web-app
   framework: fastapi
-last_processed_sha: 5b646e09547b88d54e68e0cc768c4c2797b07deb
+last_processed_sha: 8ae1abeeef4f7eeea3c34f73e1dc17f27627b070
 last_run: '2026-12-22'
 features:
   - id: introduction
@@ -12,7 +12,7 @@ features:
       - src/pr_reviewer/app.py
       - src/pr_reviewer/review.py
     page: content/docs/_index.md
-    source_hash: a4ef55223021d95d070ee6652b48148cc9f3d062c4a446b6093be38c8bac43b3
+    source_hash: 56612ff387b90a15e2ea79e75ca3b299ecd5b741f4c06d4d8b9ac748b1b8dc51
     status: documented
   - id: requirements
     name: Requirements and costs
@@ -20,17 +20,18 @@ features:
       - deploy/railway/railway.ts
       - src/pr_reviewer/config.py
     page: content/docs/getting-started/before-you-start.md
-    source_hash: 3adfd9b822c18e8bbdca3ebaff2d26eccbb9d0968be698b905c32a5b51c47e40
+    source_hash: 786b44f4c9949b4a86bb01b285b299b5158f2cabfee33ab7d9baaa44f21f611d
     status: documented
   - id: installation
     name: Installation on Railway
     sources:
+      - deploy/railway/setup.ts
+      - deploy/railway/project.ts
       - deploy/railway/railway.ts
-      - deploy/railway/package.json
-      - Dockerfile
+      - website/static/install.sh
       - src/pr_reviewer/web/auth.py
     page: content/docs/getting-started/install.md
-    source_hash: 8a0c9a79106c7e1c1d32a45aff8e9c7392a3355ae89bdb7f0182308fd63790a7
+    source_hash: ac437fe84c6770e5585f23e75a49a5c5cbad3a7c040dfea6a1eec650d19c9bc6
     status: documented
   - id: connections
     name: Connecting accounts
@@ -40,7 +41,7 @@ features:
       - plugins/agent-claude/src/pr_reviewer_claude/agent.py
       - plugins/sandbox-railway/src/railway.ts
     page: content/docs/getting-started/connect.md
-    source_hash: e552073d5952d88f55e2a9c152ab605c64ec69fc88e1a12207a0a01560401aef
+    source_hash: 0da5885352ddfc8999b3ef9b3cc7ca3a9ee467e552438cc1beb6209b00e66b42
     status: documented
   - id: first-review
     name: First review
@@ -173,12 +174,13 @@ features:
     source_hash: 782fde184c96057fe703731da6979a479f96b27efb8585a88c1c2c0bb8fb9623
     status: documented
   - id: maintenance
-    name: Updates and backups
+    name: Upgrades and backups
     sources:
-      - deploy/railway/railway.ts
+      - deploy/railway/setup.ts
+      - deploy/railway/project.ts
       - src/pr_reviewer/db/__init__.py
     page: content/docs/operate/updating.md
-    source_hash: 5e87ad18a9b4b2d11054e3cc8ad2177314192f43b5a8e556501683e226b847e6
+    source_hash: 1ae09e60df906624b887a3deb43873a0248cca0ddbeb8c6de7d482d432541fe7
     status: documented
   - id: costs
     name: Costs
@@ -205,15 +207,16 @@ features:
       - src/pr_reviewer/jobs.py
       - src/pr_reviewer/environment.py
     page: content/docs/operate/troubleshooting.md
-    source_hash: 7930f8f6add2350ded620c3071d7b2b16491b80549a57f35d6cffa50ef5fb927
+    source_hash: cc9d3cd1b47241ee04a79d3601286f5bf3c234593af160d361e7b06975988fd8
     status: documented
   - id: development
     name: Development
     sources:
       - pyproject.toml
+      - plugins/forge-github/src/pr_reviewer_github/setup.py
       - src/pr_reviewer/__main__.py
     page: content/docs/contributing/_index.md
-    source_hash: 29b306c37d088097060466ceb61b3d9f7771bcb3307d81fada8b5e42465d8a01
+    source_hash: 80d331da3146c758c24c1cbe1330a87d0473a263ca92377df03809eb0176acc5
     status: documented
   - id: plugins
     name: Plugins

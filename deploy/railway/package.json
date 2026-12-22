@@ -3,8 +3,20 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=22" },
-  "scripts": { "typecheck": "tsc --noEmit --strict --skipLibCheck --module nodenext --target es2023 railway.ts" },
-  "dependencies": { "railway": "3.26.0" },
-  "devDependencies": { "typescript": "~5.9.3" }
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "setup": "node setup.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.9.0",
+    "@railway/cli": "^5.91.2",
+    "railway": "3.26.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "~5.9.3"
+  }
 }

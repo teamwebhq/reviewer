@@ -6,9 +6,7 @@ weight: 3
 
 Set these on the `reviewer` service in Railway. The installation already sets those it needs. Most things you'll want to change are in the web UI instead.
 
-{{< callout type="info" >}}
-Variables that you add in the Railway dashboard aren't in `deploy/railway/railway.ts`. Add them there as well, so that the next `railway config apply` keeps them.
-{{< /callout >}}
+Set them in the Railway dashboard. An [upgrade](../../operate/updating/) leaves them alone.
 
 ## The service
 

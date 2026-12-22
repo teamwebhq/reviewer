@@ -20,14 +20,12 @@ weight: 1
 
 Railway's Free and Trial plans limit a sandbox to 2 vCPU and 2 GB of memory. That is too little for most apps. On Hobby a sandbox can have up to 8 of each, on Pro up to 24.
 
-## Tools on your computer
+## On your computer
 
-- [Git](https://git-scm.com/downloads)
-- [Node.js](https://nodejs.org/) 22 or newer
-- the [Railway CLI](https://docs.railway.com/cli)
+- [Node.js](https://nodejs.org/) 22.18 or newer
 - [Claude Code](https://code.claude.com/docs/en/setup), if you want to use a subscription
 
-You only need them to install and update. Nothing runs on your computer afterwards.
+You only need them to install and upgrade. Nothing runs on your computer afterwards.
 
 ## What it costs
 

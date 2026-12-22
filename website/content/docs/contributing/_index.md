@@ -25,7 +25,45 @@ export ENCRYPTION_KEY=$(openssl rand -hex 32)   # keep it, or saved settings can
 FORGE=github SANDBOX=railway AGENT=claude uv run pr-reviewer
 ```
 
-Open the sign-in link from the log. GitHub can't send webhooks to a local address, so an App that you create from there has none.
+Open the sign-in link from the log, and connect your accounts.
+
+## Get webhooks on your computer
+
+GitHub can't reach `localhost`, so an App that you create from there has no webhook. You can still [have a pull request reviewed by hand](#review-a-pull-request-by-hand). To have the reviewer notice pull requests, comments and commands by itself, give it a public address with a tunnel:
+
+{{< tabs >}}
+{{< tab name="Tailscale" >}}
+```sh
+tailscale funnel 8000
+```
+[Funnel](https://tailscale.com/kb/1223/funnel) gives your computer a fixed address, such as `https://laptop.example.ts.net`.
+{{< /tab >}}
+{{< tab name="Cloudflare" >}}
+```sh
+cloudflared tunnel --url http://localhost:8000
+```
+A [quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) needs no account, but gets a new address each time. Use a named tunnel for one that stays.
+{{< /tab >}}
+{{< tab name="ngrok" >}}
+```sh
+ngrok http 8000
+```
+[ngrok](https://ngrok.com/docs/getting-started/) needs a free account.
+{{< /tab >}}
+{{< /tabs >}}
+
+Start the reviewer with that address **before** you create the App, and it gets its webhook:
+
+```sh
+export PUBLIC_URL=https://laptop.example.ts.net
+FORGE=github SANDBOX=railway AGENT=claude uv run pr-reviewer
+```
+
+Everything else that needs a public address works then too: pictures in comments, and signing in to read a report. If the address changes, [update the App on GitHub](../reference/github-app/#if-you-change-the-address).
+
+{{< callout type="info" >}}
+Use a separate App for this, and install it on a repository for testing. The tunnel makes your reviewer public, so keep the sign-in link to yourself.
+{{< /callout >}}
 
 ## Review a pull request by hand
 

@@ -4,19 +4,21 @@ description: What to check when there is no review, when a review fails, or when
 weight: 4
 ---
 
-The reviewer's log is the first place to look. Leave out the sign-in link before you share it:
-
-```sh
-railway logs --service reviewer --lines 200 | grep -v "sign in"
-```
+The reviewer's log is the first place to look. In the Railway dashboard, open your project and then the `reviewer` service. Leave out the line with the sign-in link before you share it.
 
 The report of a pull request has a list of **What I did**, with times.
+
+## The installation
+
+**It stops halfway.** Run it again. It goes on from where it was. The end of its message names a file with the details.
+
+**"GitHub didn't answer".** GitHub limits how often an address may ask it things. Try again in an hour, or [start from a checkout](../../getting-started/install/#read-it-before-you-run-it).
 
 ## The sign-in link
 
 **"That token isn't right."** Without `SETUP_TOKEN`, each start makes a new link. Take the last one from the log.
 
-**The link starts with `http://localhost`, or the address is wrong.** The service started before it had an address. Run `railway domain --service reviewer --port 8000`, and then `railway up --ci --service reviewer`.
+**The link starts with `http://localhost`, or the address is wrong.** The service started before it had an address. Give it one in Railway, under **Settings** → **Networking**, with port 8000. Then redeploy it.
 
 ## Nothing happens on a pull request
 
@@ -26,7 +28,7 @@ Check these in order:
 2. **Is it a draft?** Comment `/reviewer review`.
 3. **Do you have push access?** Commands from others are ignored.
 4. **Do webhooks arrive?** On GitHub, open the App's settings → **Advanced** → **Recent Deliveries**. If they fail, compare the webhook URL with your reviewer's address. See [If you change the address](../../reference/github-app/#if-you-change-the-address). You can send a delivery again from there.
-5. **Was the App created from a local address?** Then it has no webhook. Create it again from the public address.
+5. **Was the App created from a local address?** Then it has no webhook. Create it again from a public address, or through [a tunnel](../../contributing/#get-webhooks-on-your-computer).
 
 ## The check says "The review failed"
 

@@ -61,6 +61,16 @@ def test_saves_encrypted_applies_now_and_after_a_restart(
         assert restarted.app.state.plugins.forge.webhook_secret == b"tell-no-one"  # type: ignore[attr-defined]
 
 
+def test_says_what_is_done(client: TestClient) -> None:
+    assert client.get("/setup/status").status_code == 401
+    client.get("/setup?token=open-sesame")
+    assert client.get("/setup/status").json()["forge"] == {"webhook": False}
+    client.post(STEP, data={"webhook_secret": "tell-no-one"})
+    status = client.get("/setup/status")
+    assert status.json()["forge"] == {"webhook": True}
+    assert "tell-no-one" not in status.text
+
+
 def test_refuses_to_store_secrets_under_the_default_key(tmp_path: Path) -> None:
     settings = Settings(
         _env_file=None,

@@ -21,24 +21,13 @@ It is a GitHub App of your own. It runs on your [Railway](https://railway.com) p
 > [!WARNING]
 > Only use it on repositories where you trust everyone who can open a pull request, not on public ones that take pull requests from strangers. [Why](https://pr-reviewer-docs.up.railway.app/docs/operate/security/)
 
-## Install
-
-You need Git, Node.js 22 or newer and the [Railway CLI](https://docs.railway.com/cli).
+## Install, or upgrade
 
 ```sh
-git clone https://github.com/teamwebhq/reviewer.git && cd reviewer
-railway login
-railway init --name pr-reviewer
-railway environment new sandboxes        # pull requests run here
-railway environment link production      # the reviewer runs here
-(cd deploy/railway && npm install)
-railway config apply --file deploy/railway/railway.ts
-railway domain --service reviewer --port 8000
-railway up --ci --service reviewer
-railway logs --service reviewer --lines 200 | grep "sign in"
+curl -fsSL https://pr-reviewer-docs.up.railway.app/install.sh | sh
 ```
 
-Open the link from the last command, and connect GitHub, Railway and Claude there. The [installation guide](https://pr-reviewer-docs.up.railway.app/docs/getting-started/) explains each step, with pictures, and what it costs.
+You need [Node.js](https://nodejs.org/) 22.18 or newer. It asks you a few questions, shows what it will create on Railway, and then takes you through connecting Claude and GitHub. Run it again to upgrade. The [installation guide](https://pr-reviewer-docs.up.railway.app/docs/getting-started/) has the details, what it costs, and how to read it before you run it.
 
 ## Status
 

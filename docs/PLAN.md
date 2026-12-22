@@ -180,7 +180,7 @@ PR code still runs only in the sandbox:
 
 The GitHub App credentials, the Claude credential and the Railway token are **not** env vars. The setup wizard collects them and stores them encrypted in SQLite, so the IaC file never has to `preserve()` user-entered secrets, and nothing has to be pasted into the Railway dashboard.
 
-The file is [`deploy/railway/railway.ts`](../deploy/railway/railway.ts), and the steps are in [its README](../deploy/railway/README.md). The bucket arrives with the artifact store. The code is uploaded with `railway up`; a published image or a GitHub source can replace that at the open-source launch.
+The file is [`deploy/railway/railway.ts`](../deploy/railway/railway.ts), and [`setup.ts`](../deploy/railway/README.md) installs and upgrades it with one command. The bucket arrives with the artifact store. The code is uploaded with `railway up`; a published image or a GitHub source can replace that at the open-source launch.
 
 - **Upgrades:** `git pull && railway config apply`. Database migrations run at app start, not as a pre-deploy step, because the volume must be mounted for SQLite.
 - **One-click "Deploy on Railway" button:** Railway's IaC docs don't cover templates. We'll check whether a template can be produced from an IaC project. If it can, the button becomes the easiest path, with IaC still the source of truth. Until then, the 5-line install is the supported path.

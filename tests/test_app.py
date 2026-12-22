@@ -48,6 +48,7 @@ def post_event(client: TestClient, forge: FakeForge, events: list[dict], *, sign
 def test_healthz(client: TestClient) -> None:
     body = client.get("/healthz").json()
     assert body["status"] == "ok"
+    assert body["busy"] == 0
     assert body["plugins"] == {
         "forge": "fake",
         "sandbox": "fake",

@@ -4,6 +4,8 @@ description: Create the GitHub App, give the reviewer a place to run code, and g
 weight: 3
 ---
 
+The [installation](../install/) takes you through this. This page shows the same in detail, for when you want to do it later or change something.
+
 Open **Connections** in the reviewer. It has a form for each of the three accounts. What you enter is encrypted before it is stored, and never shown again.
 
 {{< pic name="connections" alt="The Connections page before anything is connected, with forms for the GitHub App and the Railway token" >}}
