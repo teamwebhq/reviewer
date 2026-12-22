@@ -6,7 +6,7 @@ import itertools
 import json
 import re
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import parse_qsl, unquote
 
 import httpx
 from pr_reviewer_github.diff import commentable_lines
@@ -40,7 +40,18 @@ class FakeGitHub:
     def calls(self, method: str, suffix: str) -> list[Any]:
         return [b for m, p, b in self.requests if m == method and p.endswith(suffix)]
 
+    def sign_in(self, form: dict[str, str]) -> httpx.Response:
+        self.requests.append(("POST", "/login/oauth/access_token", form))
+        if form["code"] != "good-code":
+            return httpx.Response(200, json={"error": "bad_verification_code"})
+        return httpx.Response(200, json={"access_token": "ghu_ann", "token_type": "bearer"})
+
     def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/login/oauth/access_token":
+            return self.sign_in(dict(parse_qsl(request.content.decode())))
+        if request.headers.get("Authorization") == "Bearer ghu_ann":
+            assert request.url.path == "/user"
+            return httpx.Response(200, json={"login": "ann"})
         body = json.loads(request.content) if request.content else None
         path = unquote(request.url.path)
         self.requests.append((request.method, path, body))

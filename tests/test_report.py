@@ -47,8 +47,7 @@ def browser(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def page(app: App) -> tuple[int, str]:
-    link = await Reports(app.sessions).link(REF, "https://reviewer.example/")
-    shown = await ReportPage(app.sessions).show(link.rpartition("/")[2])
+    shown = await ReportPage(app.sessions, None).page(REF)  # type: ignore[arg-type]
     return shown.status_code, bytes(shown.body).decode()
 
 

@@ -8,7 +8,7 @@ import logging
 import re
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -35,7 +35,7 @@ from pr_reviewer.domain import (
 )
 from pr_reviewer.events import ForgeEvent
 from pr_reviewer.plugins import Capability, PluginError, UnsupportedOperation, WebhookRejected
-from pr_reviewer_github import setup, webhooks
+from pr_reviewer_github import oauth, setup, webhooks
 from pr_reviewer_github.api import ApiError, GitHubApi
 from pr_reviewer_github.diff import commentable_lines
 from pr_reviewer_github.git import Identity, push_merge, push_patches
@@ -122,6 +122,8 @@ class GitHubForge:
         self._webhook_secret = options.get("webhook_secret", "")
         self._app_id = options.get("app_id", "")
         self._slug = options.get("slug", "")
+        self._client_id = options.get("client_id", "")
+        self._client_secret = options.get("client_secret", "")
         # Env vars often carry a key's line breaks as a literal \n.
         key = options.get("private_key", "").replace("\\n", "\n")
         self._client = (
@@ -155,6 +157,37 @@ class GitHubForge:
 
     async def aclose(self) -> None:
         return None
+
+    # --- Signing in ----------------------------------------------------------------------
+
+    @property
+    def sign_in_label(self) -> str:
+        return "GitHub" if self._client and self._client_id and self._client_secret else ""
+
+    def sign_in_url(
+        self, *, callback_url: str, state: str, code_challenge: str, choose_account: bool
+    ) -> str:
+        query = {
+            "client_id": self._client_id,
+            "redirect_uri": callback_url,
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+            "allow_signup": "false",
+        }
+        if choose_account:
+            query["prompt"] = "select_account"
+        return f"{self._web_url}/login/oauth/authorize?{urlencode(query)}"
+
+    async def finish_sign_in(self, code: str, *, callback_url: str, code_verifier: str) -> str:
+        form = {
+            "client_id": self._client_id,
+            "client_secret": self._client_secret,
+            "code": code,
+            "redirect_uri": callback_url,
+            "code_verifier": code_verifier,
+        }
+        return await oauth.account(self._web_url, self._api_url, form, self._transport)
 
     @property
     def _api(self) -> GitHubApi:

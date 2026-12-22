@@ -154,7 +154,9 @@ Every reviewed pull request gets one comment that links to its report:
 
 The explanation and the browser session are extra agent runs, and start after the review. Switch each off under **Report**, in Defaults or per repository. A fix that the reviewer pushes doesn't make a new report: the page says which commit each part is about.
 
-The report has no sign-in. **Anyone with the address can read it, code included.** The address is random and only posted on the pull request.
+The report shows code, so people sign in with GitHub to read it, and need read access to the repository there. Whoever is signed in to the web UI can read every report. A GitHub App that you create under **Connections** is ready for this. For one that you made yourself or before this existed, add `<PUBLIC_URL>/auth/callback` as a callback URL in the App's settings on GitHub, and set its client ID and secret.
+
+Without a client ID and secret there is no sign-in: **anyone with the address can then read the report.** The address is random and only posted on the pull request. The pictures always work that way, because GitHub shows them in comments.
 
 Dependencies, services and environment variables are read from the files of any repository. For more, add to `.reviewer.yml`:
 

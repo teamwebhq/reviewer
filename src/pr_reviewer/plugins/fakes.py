@@ -18,6 +18,7 @@ import tempfile
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from pydantic import TypeAdapter
 
@@ -237,6 +238,7 @@ class FakeForge:
         self.statuses: list[tuple[PullRequestRef, CheckStatus]] = []
         self._ids = itertools.count(1)
         self._sticky: dict[tuple[PullRequestRef, str], CommentRef] = {}
+        self.sign_in_label = ""  # tests switch it on
 
     def setup_steps(self) -> list[SetupStep]:
         return [
@@ -249,6 +251,18 @@ class FakeForge:
 
     async def aclose(self) -> None:
         return None
+
+    def sign_in_url(
+        self, *, callback_url: str, state: str, code_challenge: str, choose_account: bool
+    ) -> str:
+        query = {"back": callback_url, "state": state, "challenge": code_challenge}
+        return f"https://fake.test/sign-in?{urlencode(query)}{'&choose' * choose_account}"
+
+    async def finish_sign_in(self, code: str, *, callback_url: str, code_verifier: str) -> str:
+        """The code is the name of whoever signs in."""
+        if not code:
+            raise PluginError("that code is no good")
+        return code
 
     def sign(self, body: bytes) -> str:
         return hmac.new(self.webhook_secret, body, hashlib.sha256).hexdigest()

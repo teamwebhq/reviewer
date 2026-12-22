@@ -86,6 +86,26 @@ class RedirectSetup(Protocol):
 
 
 @runtime_checkable
+class SignIn(Protocol):
+    """Implemented by forges that people can sign in with (OAuth 2, with PKCE)."""
+
+    @property
+    def sign_in_label(self) -> str:
+        """What people call the forge. Empty while signing in isn't set up."""
+        ...
+
+    def sign_in_url(
+        self, *, callback_url: str, state: str, code_challenge: str, choose_account: bool
+    ) -> str:
+        """Where to send someone. The forge returns `state` and a `code` to `callback_url`."""
+        ...
+
+    async def finish_sign_in(self, code: str, *, callback_url: str, code_verifier: str) -> str:
+        """The name of the account, as `Forge.permission` takes it."""
+        ...
+
+
+@runtime_checkable
 class Forge(Plugin, Protocol):
     async def parse_webhook(self, headers: Mapping[str, str], body: bytes) -> list[ForgeEvent]: ...
 
@@ -145,7 +165,9 @@ class Forge(Plugin, Protocol):
 
     async def set_status(self, pr: PullRequest, status: CheckStatus) -> None: ...
 
-    async def permission(self, repo: RepoRef, user: str) -> Permission: ...
+    async def permission(self, repo: RepoRef, user: str) -> Permission:
+        """What someone may do. Reading counts too, for example because it is public."""
+        ...
 
 
 @runtime_checkable

@@ -1,12 +1,10 @@
-"""The report of a pull request, for whoever has its address: that is posted on the pull request.
-
-It has no sign-in, because the people who review the code are not the ones who set this up."""
+"""The report of a pull request. Its address is posted on the pull request."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -15,11 +13,15 @@ from pr_reviewer.db.models import ReviewRow
 from pr_reviewer.domain import PullRequestRef
 from pr_reviewer.findings import DISMISSED, FIXED, OPEN, Findings
 from pr_reviewer.reports import ABOUT, CHANGES, TOUR, WORKING, Reports
+from pr_reviewer.web.readers import Readers
 from pr_reviewer.web.render import render
+
+NOTHING_YET = {"title": "", "author": "", "url": "", "base_branch": ""}
 
 
 class ReportPage:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], readers: Readers) -> None:
+        self._readers = readers
         self._sessions = sessions
         self._reports = Reports(sessions)
         self._findings = Findings(sessions)
@@ -42,10 +44,15 @@ class ReportPage:
             cost = await session.scalar(select(func.sum(ReviewRow.cost_usd)).where(*same))
         return latest, cost or 0.0
 
-    async def show(self, token: str) -> Response:
+    async def show(self, token: str, request: Request) -> Response:
         ref = await self._reports.find(token)
         if ref is None:
             raise HTTPException(404, "no such report")
+        if refusal := await self._readers.refuse(request, ref.repo, token):
+            return refusal
+        return await self.page(ref)
+
+    async def page(self, ref: PullRequestRef) -> Response:
         sections = await self._reports.sections(ref)
         latest, cost = await self._reviews(ref)
         found = await self._findings.of(ref)
@@ -61,7 +68,7 @@ class ReportPage:
         response = render(
             "report.html",
             ref=ref,
-            about=sections[ABOUT].data if ABOUT in sections else {},
+            about=sections[ABOUT].data if ABOUT in sections else NOTHING_YET,
             sections=sections,
             latest=latest,
             findings=found,
@@ -77,4 +84,5 @@ class ReportPage:
             working=any(s.state == WORKING for s in sections.values()),
         )
         response.headers["X-Robots-Tag"] = "noindex"
+        response.headers["Cache-Control"] = "private, no-store"
         return response

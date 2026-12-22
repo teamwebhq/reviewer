@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Sign in to read this report{% endblock %}
+{% block header %}{% endblock %}
+{% block main %}
+{% if user %}
+<h1>You can't read this report</h1>
+<p>You are signed in as <strong>{{ user }}</strong>, and that {{ forge }} account has no access to the repository.</p>
+{% else %}
+<h1>Sign in to read this report</h1>
+<p>It shows code, so it is only for people who can read the repository on {{ forge }}.</p>
+{% endif %}
+{% if problem %}<p class="note bad" role="alert">{{ problem }}</p>{% endif %}
+{% if token %}
+<p><a class="button" href="/report/{{ token }}/sign-in{% if user %}?switch{% endif %}">{% if user %}Use another account{% else %}Continue with {{ forge }}{% endif %}</a></p>
+{% endif %}
+{% endblock %}

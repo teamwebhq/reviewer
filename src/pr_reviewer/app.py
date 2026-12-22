@@ -38,6 +38,7 @@ from pr_reviewer.review import Reviewer
 from pr_reviewer.review_settings import ReviewSettingsStore
 from pr_reviewer.web.auth import Auth, NotSignedIn, sign_in_page
 from pr_reviewer.web.pages import SettingsPages
+from pr_reviewer.web.readers import Readers
 from pr_reviewer.web.report import ReportPage
 from pr_reviewer.web.setup import SetupWizard
 
@@ -212,7 +213,9 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         app.include_router(auth.router())
         app.include_router(SetupWizard(settings, store, loaded, auth).router())
         app.include_router(SettingsPages(sessions, loaded, review_settings, auth, store).router())
-        app.include_router(ReportPage(sessions).router())
+        readers = Readers(loaded, auth)
+        app.include_router(readers.router())
+        app.include_router(ReportPage(sessions, readers).router())
         auth.announce()
         queue = JobQueue(sessions, concurrency=settings.worker_concurrency)
         register_handlers(

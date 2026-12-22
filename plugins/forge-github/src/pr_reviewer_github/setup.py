@@ -53,11 +53,15 @@ def is_public(base_url: str) -> bool:
         return "." in host and not host.endswith((".local", ".localhost", ".internal"))
 
 
+SIGN_IN_PATH = "/auth/callback"
+
+
 def manifest(base_url: str, callback_url: str) -> dict[str, Any]:
     result: dict[str, Any] = {
         "name": "PR Reviewer",  # App names are unique across GitHub; its page lets you edit it
         "url": base_url,
-        "redirect_url": callback_url,
+        "redirect_url": callback_url,  # for this, once
+        "callback_urls": [base_url + SIGN_IN_PATH],  # for people who sign in
         "public": False,
         "default_permissions": PERMISSIONS,
     }

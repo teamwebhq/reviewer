@@ -57,14 +57,18 @@ class Auth:
     def base_url(self, request: Request) -> str:
         return (self.settings.public_url or str(request.base_url)).rstrip("/")
 
-    def _sign(self, expires: str) -> str:
-        return hmac.new(self._key, expires.encode(), hashlib.sha256).hexdigest()
+    def sign(self, text: str) -> str:
+        return hmac.new(self._key, text.encode(), hashlib.sha256).hexdigest()
+
+    def signed_in(self, request: Request) -> bool:
+        expires, _, signature = request.cookies.get(COOKIE, "").partition(".")
+        valid = hmac.compare_digest(signature.encode(), self.sign(expires).encode())
+        # Other things are signed with the same key. Only a time makes a session.
+        return valid and expires.isdecimal() and int(expires) >= time.time()
 
     def require(self, request: Request) -> None:
         """Raise unless the request comes from someone who is signed in, on our own pages."""
-        expires, _, signature = request.cookies.get(COOKIE, "").partition(".")
-        valid = hmac.compare_digest(signature.encode(), self._sign(expires).encode())
-        if not valid or int(expires) < time.time():
+        if not self.signed_in(request):
             raise NotSignedIn()
         self._require_same_origin(request)
 
@@ -84,7 +88,7 @@ class Auth:
         response = RedirectResponse(target, 303)
         response.set_cookie(
             COOKIE,
-            f"{expires}.{self._sign(expires)}",
+            f"{expires}.{self.sign(expires)}",
             max_age=SESSION_S,
             httponly=True,
             samesite="lax",  # sent when GitHub redirects back, not with cross-site POSTs
