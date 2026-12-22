@@ -68,7 +68,8 @@ class Commands:
             case "review":
                 await self.review(ref, force=True)
             case "fix":
-                await self._fix(ref, asked, event.args)
+                if problem := await self._fix(ref, asked, event.args):
+                    await asked.answer(forge, ref, problem)
             case "try":
                 await self.try_out(ref, asked.model_copy(update={"note": event.args}))
             case "resolve":
@@ -102,7 +103,8 @@ class Commands:
         explored = (await self._reports.sections(ref)).get(EXPLORATION)
         return items(await self._findings.of(ref), explored, await self._findings.asked_for(ref))
 
-    async def _fix(self, ref: PullRequestRef, asked: Asked, args: str) -> None:
+    async def _fix(self, ref: PullRequestRef, asked: Asked, args: str) -> str | None:
+        """Returns why nothing was started, if so."""
         wanted = parse(args)
         asked = asked.model_copy(update={"note": wanted.note})
         if wanted.task:
@@ -111,20 +113,20 @@ class Commands:
             new = await self._findings.ask_for(
                 ref, origin=REQUEST, category=REQUEST, title=title, body=wanted.task
             )
-            await self._start(ref, asked, [new])
-        elif wanted.kinds == (FINDING,):
+            return await self._start(ref, asked, [new])
+        if wanted.kinds == (FINDING,):
             await self.fix(ref, asked, None)
-        else:
-            there = await self.items(ref)
-            names = wanted.names or [
-                i.name for i in there if i.kind in wanted.kinds and i.status == OPEN
-            ]
-            await self.pick(ref, asked, list(names), there)
+            return None
+        there = await self.items(ref)
+        names = wanted.names or [
+            i.name for i in there if i.kind in wanted.kinds and i.status == OPEN
+        ]
+        return await self.pick(ref, asked, list(names), there)
 
     async def pick(
         self, ref: PullRequestRef, asked: Asked, names: list[str], there: list[Item] | None = None
-    ) -> None:
-        """Fix what has these names on the report."""
+    ) -> str | None:
+        """Fix what has these names on the report. Returns why nothing was started, if so."""
         if there is None:
             there = await self.items(ref)
         known = {item.name: item for item in there}
@@ -133,15 +135,9 @@ class Commands:
             running = (await self._reports.sections(ref)).get(EXPLORATION)
             if running and running.state == "working":
                 text += " yet. I'm still trying out the app"
-            await asked.answer(
-                self._plugins.forge, ref, f"{text}. So I haven't started on anything."
-            )
-            return
+            return f"{text}. So I haven't started on anything."
         if not names:
-            await asked.answer(
-                self._plugins.forge, ref, "The report has nothing open of that kind."
-            )
-            return
+            return "The report has nothing open of that kind."
         ids = []
         for item in [known[name] for name in names]:
             if item.row:
@@ -153,15 +149,14 @@ class Commands:
                 ref, origin=item.origin, category=item.kind, title=item.title, body=body
             )
             ids.append(new)
-        await self._start(ref, asked, ids)
+        return await self._start(ref, asked, ids)
 
-    async def _start(self, ref: PullRequestRef, asked: Asked, ids: list[str | None]) -> None:
+    async def _start(self, ref: PullRequestRef, asked: Asked, ids: list[str | None]) -> str | None:
         there = [i for i in ids if i]
         if len(there) < len(ids):
-            text = "I have to review this pull request first. `/reviewer review` does that."
-            await asked.answer(self._plugins.forge, ref, text)
-            return
+            return "I have to review this pull request first. `/reviewer review` does that."
         await self.fix(ref, asked, there)
+        return None
 
     async def fix(self, ref: PullRequestRef, asked: Asked | None, ids: list[str] | None) -> None:
         payload = {

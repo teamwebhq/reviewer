@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from pr_reviewer.app import create_app
 from pr_reviewer.config import Settings
+from pr_reviewer.db.models import ReviewRow
 from pr_reviewer.domain import CommentRef, Permission
 from pr_reviewer.events import CommandIssued
 from pr_reviewer.explain import Exploration
@@ -207,16 +209,47 @@ def test_buttons_are_for_those_who_can_push(client, report) -> None:
     assert "bob asked on this page: <code>/reviewer try the footer</code>" in html
 
 
-def test_asking_for_fixes(client, report, forge) -> None:
+def test_asking_without_leaving_the_page(client, report, forge) -> None:
     client.post("/login", data={"token": "t"})
-    client.post(f"{report}/ask", data={"do": "fix", "items": "T1 I1"})
-    [(_, said)] = forge.comments  # there was no review yet
-    assert "/reviewer fix T1 I1 (from the report)" in said and "review this" in said
+
+    def press(**form) -> dict:
+        answer = client.post(f"{report}/ask", data=form, headers={"HX-Request": "true"})
+        assert answer.status_code == 204
+        return json.loads(answer.headers["hx-trigger"])["toast"]
+
+    said = press(do="fix", items="T1 I1")
+    assert said["bad"] and "review this pull request first" in said["text"]
+    assert press(do="fix", items="T9")["text"].startswith("There is no T9")
+    assert client.post(f"{report}/ask", data={"do": "fix", "items": "T1"}).status_code == 409
+    row = ReviewRow(
+        **{"forge": REPO.forge, "repo": REPO.full_name, "number": REF.number, "head_sha": "a"},
+        **{"summary": "", "input_tokens": 0, "output_tokens": 0},
+    )
+
+    async def reviewed() -> None:
+        async with client.app.state.sessions.begin() as session:
+            session.add(row)
+
+    client.portal.call(reviewed)
+    said = press(do="fix", items="T1 I1")
+    assert not said["bad"] and "fixing T1, I1" in said["text"]
+    html = client.get(report).text
+    assert html.count("Being fixed") == 2 and "data-working" in html
+    assert 'value="T2"' in html and 'value="T1"' not in html
+    assert forge.comments == []  # it was said here
+
+
+def test_scripts_are_our_own(client, report) -> None:
+    client.post("/login", data={"token": "t"})
+    sources = re.findall(r'<script src="([^"]+)"', client.get(report).text)
+    assert len(sources) == 3
+    for source in sources:
+        assert source.startswith("/static/") and client.get(source).status_code == 200
 
 
 def test_address_for_coding_agents(client, report, forge, monkeypatch) -> None:
     html = sign_in(client, report, "ann")
-    [address] = re.findall(r'forAgent = "([^"]+)"', html)
+    [address] = re.findall(r'data-agent="([^"]+)"', html)
     client.cookies.clear()
     text = client.get(address).text
     assert "### T1: Order twice" in text and "### I1: Bigger button" in text

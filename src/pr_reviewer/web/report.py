@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -89,15 +90,24 @@ class ReportPage:
         note = " ".join(form.get("note", [""])[0].split())
         names = re.findall(r"[FTI]\d+", form.get("items", [""])[0])
         again = form.get("do") == ["try"]
+        problem = None
         if names or again:
             command = f"/reviewer {'try' if again else 'fix ' + ' '.join(names)} {note}".strip()
             asked = Asked(by=by, text=f"{command} (from the report)", note=note)
-            await self._reports.log(ref, f"{by or 'Someone'} asked on this page: `{command}`")
             if again:
                 await self._commands.try_out(ref, asked)
             else:
-                await self._commands.pick(ref, asked, names)
-        return RedirectResponse(f"/report/{token}{'#tried' if again else ''}", 303)
+                problem = await self._commands.pick(ref, asked, names)
+            if not problem:
+                await self._reports.log(ref, f"{by or 'Someone'} asked on this page: `{command}`")
+        if "hx-request" not in request.headers:  # no scripts, so load the page again
+            if problem:
+                raise HTTPException(409, problem)
+            return RedirectResponse(f"/report/{token}{'#tried' if again else ''}", 303)
+        doing = "trying out the app again" if again else f"fixing {', '.join(names)}"
+        done = f"On it: {doing}. I'll answer on the pull request when it's done."
+        events = {"toast": {"text": problem or done, "bad": bool(problem)}, "refresh": None}
+        return Response(status_code=204, headers={"HX-Trigger": json.dumps(events)})
 
     async def agent(self, token: str, sealed: str, request: Request, items: str = "") -> Response:
         ref = await self._reports.find(token)

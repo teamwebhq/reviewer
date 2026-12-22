@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}#{{ ref.number }} {{ about.title or ref.repo.full_name }}{% endblock %}
 {% block tab %}{% endblock %}
-{% macro try_again() %}{% if may_ask %}<form class="again" method="post" action="/report/{{ token }}/ask"><input name="note" aria-label="What to look at" placeholder="What to look at (optional)"><button class="change" name="do" value="try">{{ "Try it out again" if sections.get("exploration") else "Try it out" }}</button></form>{% endif %}{% endmacro %}
+{% block head %}<meta name="htmx-config" content='{"includeIndicatorStyles": false, "historyEnabled": false, "allowScriptTags": false}'>{% endblock %}
+{% macro try_again() %}{% if may_ask %}<form class="again" method="post" action="/report/{{ token }}/ask" hx-post="/report/{{ token }}/ask" hx-swap="none" hx-disabled-elt="find button"><input name="note" aria-label="What to look at" placeholder="What to look at (optional)"><button class="change" name="do" value="try">{{ "Try it out again" if sections.get("exploration") else "Try it out" }}</button></form>{% endif %}{% endmacro %}
 {% macro removed(section) %}{% if section.data.get("pictures_removed") %}<p class="note">The pictures were deleted, because the pull request has been closed for a while.</p>{% endif %}{% endmacro %}
 {% macro picture(name, alt) %}<a class="zoom" data-name="{{ name }}" href="/screenshots/{{ name }}.png" target="_blank" data-caption="{{ alt }}"><img src="/screenshots/{{ name }}.png" alt="{{ alt }}"></a>{% endmacro %}
 {% macro hunk(h) %}
@@ -12,12 +13,12 @@
 {% endmacro %}
 {% macro state(name, working, failed) %}
 {% set s = sections.get(name) %}
-{% if s and s.state == "working" %}<p class="note" role="status">{{ working }} This page refreshes by itself.</p>
+{% if s and s.state == "working" %}<p class="note" role="status">{{ working }}</p>
 {% elif s and s.state == "failed" %}<p class="note bad">{{ failed }}</p>
 {% elif s and s.state == "skipped" %}<p class="muted">{{ s.data.why | prose }}</p>{% endif %}
 {% endmacro %}
-{% macro pick(item) %}{% if item.status == "open" %}<label class="pick"><input type="checkbox" value="{{ item.name }}" aria-label="Choose {{ item.name }}: {{ item.title }}">{{ item.name }}</label>{% else %}<span class="pick">{{ item.name }}</span>{% endif %}{% endmacro %}
-{% macro outcome(item) %}{% if item.status != "open" %} <span class="tag {{ item.status }}">{{ item.status | capitalize }}{% if item.fixed_in %} in {{ item.fixed_in[:7] }}{% endif %}</span>{% endif %}{% endmacro %}
+{% macro pick(item) %}{% if item.status == "open" and item.title not in fixing %}<label class="pick"><input type="checkbox" value="{{ item.name }}" aria-label="Choose {{ item.name }}: {{ item.title }}">{{ item.name }}</label>{% else %}<span class="pick">{{ item.name }}</span>{% endif %}{% endmacro %}
+{% macro outcome(item) %}{% if item.title in fixing %} <span class="tag busy">Being fixed</span>{% elif item.status != "open" %} <span class="tag {{ item.status }}">{{ item.status | capitalize }}{% if item.fixed_in %} in {{ item.fixed_in[:7] }}{% endif %}</span>{% endif %}{% endmacro %}
 {% macro count(n) %}{% if n %}<span class="count">{{ n }}</span>{% endif %}{% endmacro %}
 {% macro stale(s) %}{% if latest and s.head_sha != latest.head_sha %}<p class="muted">About <code>{{ s.head_sha[:7] }}</code>, an earlier version of this pull request.</p>{% endif %}{% endmacro %}
 {% set tour = sections.get("tour") %}
@@ -96,6 +97,19 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 .ask button:not(.plain), .again button { padding: .5rem 1.05rem; }
 .agent button { font-weight: 550; }
 .ask strong { font-variant-numeric: tabular-nums; }
+.tag.busy { color: var(--ink); }
+.tag.busy::before { content: ""; display: inline-block; width: .45rem; height: .45rem; margin-right: .4rem; border-radius: 50%; background: var(--accent); vertical-align: .08em; animation: busy 1.4s ease-in-out infinite alternate; }
+@keyframes busy { to { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .tag.busy::before { animation: none; } .toast { animation: none !important; } }
+button:disabled { opacity: .55; cursor: default; }
+.toasts { position: fixed; z-index: 2; top: 1rem; right: 1rem; width: min(24rem, 100vw - 2rem); display: grid; gap: .6rem; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; gap: .75rem; padding: .75rem .6rem .75rem 1rem; background: var(--ink); color: var(--bg); border-radius: 9px; box-shadow: 0 10px 30px -10px light-dark(#1c211f66, #000c); animation: arrive .22s cubic-bezier(.2, .8, .2, 1); }
+.toast.bad { background: var(--bad); color: light-dark(#fff, #2a0f0b); }
+.toast p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.toast button { padding: 0 .5rem; border: 0; background: none; color: inherit; font-size: 1.15rem; line-height: 1.35; opacity: .75; }
+.toast button:hover { background: none; opacity: 1; }
+.toast :focus-visible { outline-color: currentColor; }
+@keyframes arrive { from { opacity: 0; translate: 0 -.6rem; } }
 .box { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #101211; color: #e7eae8; }
 .box[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .box > div:first-child { display: flex; align-items: center; gap: .5rem 1rem; padding: .6rem 1rem; }
@@ -115,6 +129,7 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 {% set tried = steps %}
 {% set troubles = tried | map(attribute=0) | selectattr("result", "equalto", "problem") | list | length %}
 {% set changed_pages = app.data.pages | selectattr("changed") | list | length if app else 0 %}
+<div id="report"{% if working %} data-working{% endif %} data-agent="{{ for_agent }}" data-pull="{{ about.url or "" }}">
 <div class="head"><div>
 <h1>{{ about.title or "Pull request" }}</h1>
 {% if about.author %}<p class="muted">By {{ about.author }}, into {{ about.base_branch }}{% if latest %}. Reviewed at <code>{{ latest.head_sha[:7] }}</code>{% if latest.model %} by {{ latest.model }}{% endif %}{% endif %}</p>{% endif %}
@@ -126,9 +141,9 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 {% if troubles %}<span class="tag problem">{{ troubles }} problem{{ "" if troubles == 1 else "s" }} when trying it out</span>{% endif %}
 </p>
 </div>
-{% if for_agent %}<div class="agent"><button class="change" type="button" data-copy>Copy for your coding agent</button><small role="status">What to paste into Claude Code, Codex or another agent</small></div>{% endif %}
+{% if for_agent %}<div class="agent"><button class="change" type="button" data-copy>Copy for your coding agent</button><small>What to paste into Claude Code, Codex or another agent</small></div>{% endif %}
 </div>
-{% if fixing %}<p class="note" role="status">I'm working on {{ fixing | length }} fix{{ "" if fixing | length == 1 else "es" }}: {{ fixing[:3] | join("; ") }}{% if fixing | length > 3 %}; and more{% endif %}. This page refreshes by itself.</p>{% endif %}
+{% if fixing %}<p class="note" role="status">I'm working on {{ fixing | length }} fix{{ "" if fixing | length == 1 else "es" }}: {{ fixing[:3] | join("; ") }}{% if fixing | length > 3 %}; and more{% endif %}.</p>{% endif %}
 
 <div class="split">
 <nav class="sections" aria-label="Report">
@@ -181,9 +196,9 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 {% if findings %}
 <ul class="rows">
 {% for f in findings %}
-<li class="fold"><details class="finding"{% if f.status == "open" %} open{% endif %}>
+<li class="fold" id="finding-{{ f.id }}"><details class="finding"{% if f.status == "open" %} open{% endif %}>
 <summary>{{ pick(names[f.id]) }}<span class="title"><strong>{{ f.title | inline }}</strong><small><code>{{ f.file }}:{{ f.line }}</code> · {{ f.category }}</small></span>
-<span class="tag {{ f.status }}">{{ f.status | capitalize }}{% if f.fixed_in %} in {{ f.fixed_in[:7] }}{% endif %}</span></summary>
+{% if f.title in fixing %}<span class="tag busy">Being fixed</span>{% else %}<span class="tag {{ f.status }}">{{ f.status | capitalize }}{% if f.fixed_in %} in {{ f.fixed_in[:7] }}{% endif %}</span>{% endif %}</summary>
 <div>{{ f.body | prose }}
 {% if f.dismissed_because %}<p class="muted">Dismissed because: {{ f.dismissed_because }}</p>{% endif %}
 {% if f.proposed_fix and f.status == "open" %}<div class="fix"><strong>Suggested fix</strong>{{ f.proposed_fix | prose }}</div>{% endif %}
@@ -229,7 +244,7 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 {{ explored.data.summary | prose }}
 {{ try_again() }}
 {% for step, item in steps %}
-<div class="step">
+<div class="step"{% if item %} id="item-{{ item.origin }}"{% endif %}>
 <div><h3>{{ step.title | inline }}</h3>
 <div class="meta">{% if item %}{{ pick(item) }}{% endif %}<span class="tag {{ step.result }}">{{ {"works": "Works", "problem": "Problem", "unclear": "Unclear"}[step.result] }}</span>{% if item %}{{ outcome(item) }}{% endif %}</div>
 {{ step.detail | prose }}</div>
@@ -245,7 +260,7 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 {% if ideas %}
 <p class="muted">Not needed for this pull request to be merged.{% if may_ask %} Tick those you want, and have the reviewer build them.{% endif %}</p>
 {% for s, item in ideas %}
-<div class="step">
+<div class="step" id="item-{{ item.origin }}">
 <div><h3>{{ s.title | inline }}</h3>
 <div class="meta">{{ pick(item) }}<span class="tag">{{ s.where }}{{ " · part of this change" if s.about_change else " · was there before" }}</span>{{ outcome(item) }}</div>
 {{ s.detail | prose }}</div>
@@ -285,11 +300,11 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 <section id="activity">
 <h2>What I did</h2>
 {% if activity %}
-<ol class="log">{% for a in activity %}<li><time datetime="{{ a.at.isoformat() }}Z">{{ a.at.strftime("%d %b %H:%M") }} UTC</time><span>{{ a.text | inline }}</span></li>{% endfor %}</ol>
+<ol class="log">{% for a in activity %}<li{% if " asked on this page: " in a.text %} data-asked{% endif %}><time datetime="{{ a.at.isoformat() }}Z">{{ a.at.strftime("%d %b %H:%M") }} UTC</time><span>{{ a.text | inline }}</span></li>{% endfor %}</ol>
 {% else %}<p class="muted">Nothing yet.</p>{% endif %}
 {% if cost %}<p class="muted">Reviews, explanation and exploration used ${{ "%.2f" | format(cost) }} worth of tokens at API prices. Fixes and replies aren't counted.</p>{% endif %}
 </section>
-<form class="ask" method="post" action="/report/{{ token }}/ask" hidden>
+<form class="ask" method="post" action="/report/{{ token }}/ask" hx-post="/report/{{ token }}/ask" hx-swap="none" hx-disabled-elt="find button" hidden>
 <input type="hidden" name="items">
 <strong role="status"></strong>
 <input name="note" aria-label="Anything to add" placeholder="Anything to add? (optional)">
@@ -299,78 +314,13 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 </form>
 </div>
 </div>
+</div>
 <dialog class="box" aria-label="Pictures">
 <div><p></p><button type="button" data-step="-1">Previous</button><button type="button" data-step="1">Next</button><a target="_blank">Open the file</a><button type="button" data-close>Close</button></div>
 <div><img alt=""></div>
 </dialog>
-<script>
-const links = [...document.querySelectorAll(".sections a")];
-function mark() {  // the section that is being read
-  const at = links.findLast(a => document.querySelector(a.hash).getBoundingClientRect().top < innerHeight / 3);
-  const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 4;
-  for (const a of links) a.toggleAttribute("aria-current", a === (end && scrollY ? links.at(-1) : at || links[0]));
-}
-addEventListener("scroll", mark, { passive: true });
-mark();
-for (const t of document.querySelectorAll("time")) t.textContent = new Date(t.dateTime).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-
-// What was chosen, for the reviewer or for a coding agent.
-const boxes = [...document.querySelectorAll(".pick input")], ask = document.querySelector(".ask");
-const chosen = () => boxes.filter(b => b.checked).map(b => b.value);
-function choose() {
-  const names = chosen();
-  ask.hidden = !names.length;
-  ask.elements.items.value = names.join(" ");
-  ask.querySelector("strong").textContent = names.length > 4 ? `${names.length} chosen` : names.join(", ");
-}
-for (const b of boxes) b.addEventListener("change", choose);
-ask.querySelector("[data-clear]").onclick = () => { for (const b of boxes) b.checked = false; choose(); };
-addEventListener("pageshow", choose);
-const forAgent = {{ for_agent | tojson }}, pull = {{ about.url | default("", true) | tojson }};
-for (const button of document.querySelectorAll("[data-copy]")) button.onclick = async () => {
-  const names = ask.contains(button) ? chosen() : [], note = names.length && ask.elements.note.value.trim();
-  const text = `Work on the pull request ${pull}. This says what to do, and how:\n\ncurl -sS "${forAgent}${names.length ? "?items=" + names.join(",") : ""}"\n` + (note ? `\nAlso: ${note}\n` : "");
-  try { await navigator.clipboard.writeText(text); } catch { prompt("Copy this:", text); return; }
-  const label = button.textContent;
-  button.textContent = "Copied. Now paste it there";
-  setTimeout(() => button.textContent = label, 3000);
-};
-
-// Pictures, one at a time. Without this script, their links open the files.
-const box = document.querySelector(".box"), shots = [...document.querySelectorAll(".zoom")];
-let at = 0;
-function show(n) {
-  at = (n + shots.length) % shots.length;
-  const link = shots[at], image = box.querySelector("img");
-  image.src = box.querySelector("a").href = link.href;
-  image.alt = link.dataset.caption;
-  const place = document.createElement("span");
-  place.textContent = `${at + 1} of ${shots.length}`;
-  box.querySelector("p").replaceChildren(place, link.dataset.caption);
-  box.classList.remove("whole");
-  if (!box.open) box.showModal();
-}
-shots.forEach((link, n) => link.addEventListener("click", e => {
-  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-  e.preventDefault();
-  show(n);
-}));
-for (const b of box.querySelectorAll("[data-step]")) { b.onclick = () => show(at + +b.dataset.step); b.hidden = shots.length < 2; }
-box.querySelector("[data-close]").onclick = () => box.close();
-box.querySelector("img").onclick = () => box.classList.toggle("whole");
-box.lastElementChild.onclick = e => { if (e.target === e.currentTarget) box.close(); };
-box.addEventListener("keydown", e => {
-  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-  if (step && !box.classList.contains("whole")) { e.preventDefault(); show(at + step); }
-});
-box.addEventListener("close", () => { shots[at].closest("details")?.setAttribute("open", ""); shots[at].focus(); });
-function fromAddress() {  // the pictures on the pull request link to #picture-…
-  const n = shots.findIndex(link => "#picture-" + link.dataset.name === location.hash);
-  if (n >= 0) show(n);
-}
-addEventListener("hashchange", fromAddress);
-fromAddress();
-{% if working %}setInterval(() => { if (!chosen().length && !box.open && !document.activeElement?.matches("input")) location.reload(); }, 20000);{% endif %}
-
-</script>
+<div class="toasts" role="status" aria-live="polite"></div>
+<div hx-ext="morph" hx-get="/report/{{ token }}" hx-trigger="every 5s [due()], refresh from:body" hx-select="#report" hx-target="#report" hx-swap="morph:outerHTML"></div>
+{% for file in ("htmx.min.js", "idiomorph-ext.min.js", "report.js") %}<script src="{{ static(file) }}"></script>
+{% endfor %}
 {% endblock %}

@@ -160,7 +160,7 @@ Every reviewed pull request gets one comment that links to its report:
 
 The explanation and the browser session are extra agent runs, and start after the review. Switch each off under **Report**, in Defaults or per repository. A fix that the reviewer pushes doesn't make a new report: the page says which commit each part is about.
 
-To act on it, tick findings, problems and ideas. If you can push to the repository, **Have the reviewer fix this** makes a commit for each. **Try it out again** repeats the browser session. The answers land on the pull request.
+To act on it, tick findings, problems and ideas. If you can push to the repository, **Have the reviewer fix this** makes a commit for each. **Try it out again** repeats the browser session. The answers land on the pull request. The page keeps itself up to date while you read, and says so when something is done.
 
 **Copy for your coding agent** gives you a prompt to paste into Claude Code, Codex or another agent. It has an address where the agent reads what you ticked, or everything that is open, as Markdown. **Whoever has that address can read those parts of the report** for 7 days, for as long as you can read the repository. It can't change anything.
 

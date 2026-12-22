@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter
 from sqlalchemy.exc import IntegrityError
 
@@ -241,6 +242,7 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
     app = FastAPI(title="PR Reviewer", version=__version__, lifespan=lifespan)
 
     app.add_exception_handler(NotSignedIn, sign_in_page)
+    app.mount("/static", StaticFiles(packages=[("pr_reviewer.web", "static")]))
 
     @app.get("/healthz")
     async def healthz(request: Request) -> dict[str, Any]:
