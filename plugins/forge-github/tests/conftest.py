@@ -10,9 +10,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 sys.path.insert(0, str(Path(__file__).parent))
 
 from fake_github import FakeGitHub  # noqa: E402
-from pr_reviewer_github import GitHubForge  # noqa: E402
+from reviewbyrobot_github import GitHubForge  # noqa: E402
 
-from pr_reviewer.domain import PullRequest, PullRequestRef, RepoRef  # noqa: E402
+from reviewbyrobot.domain import PullRequest, PullRequestRef, RepoRef  # noqa: E402
 
 REPO = RepoRef(forge="github", owner="acme", name="app")
 PR = PullRequestRef(repo=REPO, number=1)
@@ -51,4 +51,4 @@ def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     async def instantly(_seconds: float) -> None:
         return None
 
-    monkeypatch.setattr("pr_reviewer_github.forge.asyncio.sleep", instantly)
+    monkeypatch.setattr("reviewbyrobot_github.forge.asyncio.sleep", instantly)

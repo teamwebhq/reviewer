@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from pr_reviewer.domain import Resources
-from pr_reviewer.plugins import Forge, PluginError, SandboxProvider
-from pr_reviewer.plugins.loader import available, load, load_all
+from reviewbyrobot.domain import Resources
+from reviewbyrobot.plugins import Forge, PluginError, SandboxProvider
+from reviewbyrobot.plugins.loader import available, load, load_all
 
 RAILWAY_PLUGIN = Path(__file__).parents[1] / "plugins" / "sandbox-railway" / "dist" / "main.js"
 needs_node = pytest.mark.skipif(

@@ -4,12 +4,12 @@ from datetime import timedelta
 
 import pytest
 
-from pr_reviewer import cleanup
-from pr_reviewer.cleanup import Cleanup
-from pr_reviewer.db.models import utcnow
-from pr_reviewer.findings import Findings
-from pr_reviewer.plugins.interfaces import PluginError
-from pr_reviewer.reports import APP, EXPLORATION, Reports, artifact_key, publish
+from reviewbyrobot import cleanup
+from reviewbyrobot.cleanup import Cleanup
+from reviewbyrobot.db.models import utcnow
+from reviewbyrobot.findings import Findings
+from reviewbyrobot.plugins.interfaces import PluginError
+from reviewbyrobot.reports import APP, EXPLORATION, Reports, artifact_key, publish
 from tests.conftest import REF, LocalForge, report_page
 
 PAGE = {"route": "/", "changed": True, "new": False, "status": 200, "status_before": 200}
@@ -92,7 +92,7 @@ async def test_kept_while_the_forge_does_not_answer(
 async def test_runs_every_day(sessions, plugins, forge, monkeypatch) -> None:
     from sqlalchemy import select
 
-    from pr_reviewer.db.models import Job
+    from reviewbyrobot.db.models import Job
     from tests.test_fixes import App
 
     async def fails(self):

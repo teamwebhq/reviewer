@@ -7,11 +7,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
-from pr_reviewer.app import create_app
-from pr_reviewer.config import Settings
-from pr_reviewer.domain import SetupField, SetupRedirect, SetupResult, SetupStep
-from pr_reviewer.plugins.fakes import FakeForge
-from pr_reviewer.plugins.loader import Plugins, load_all
+from reviewbyrobot.app import create_app
+from reviewbyrobot.config import Settings
+from reviewbyrobot.domain import SetupField, SetupRedirect, SetupResult, SetupStep
+from reviewbyrobot.plugins.fakes import FakeForge
+from reviewbyrobot.plugins.loader import Plugins, load_all
 
 STEP = "/setup/forge/webhook"
 
@@ -96,7 +96,7 @@ async def test_shows_what_is_saved(settings: Settings, monkeypatch: pytest.Monke
     async def load(kind: str, name: str, options: dict[str, str]) -> FakeForge:
         return OptionalFieldForge(options)
 
-    monkeypatch.setattr("pr_reviewer.web.setup.load", load)
+    monkeypatch.setattr("reviewbyrobot.web.setup.load", load)
     kinds = {"forge": "fake", "sandbox": "fake", "agent": "fake", "store": "memory"}
     plugins = await load_all(kinds, {})
     plugins.forge = OptionalFieldForge()
@@ -117,7 +117,8 @@ async def test_shows_what_is_saved(settings: Settings, monkeypatch: pytest.Monke
 
 class RedirectingForge(FakeForge):
     def setup_steps(self) -> list[SetupStep]:
-        return [SetupStep(id="webhook", title="Connect", redirect_flow=True)]
+        name = SetupField(name="name", label="Name", secret=False, suggestions=["K7", "X<4"])
+        return [SetupStep(id="webhook", title="Connect", redirect_flow=True, fields=[name])]
 
     def setup_redirect(
         self,
@@ -133,7 +134,11 @@ class RedirectingForge(FakeForge):
         )
 
     async def finish_setup(self, step_id: str, params: Mapping[str, str]) -> SetupResult:
-        return SetupResult(options={"webhook_secret": params["code"]}, message="<b>hi</b>")
+        return SetupResult(
+            options={"webhook_secret": params["code"]},
+            message="<b>hi</b>",
+            logo_url="https://forge.test/logo",
+        )
 
 
 async def test_redirect_flow_checks_state(settings: Settings) -> None:
@@ -142,7 +147,8 @@ async def test_redirect_flow_checks_state(settings: Settings) -> None:
     plugins.forge = RedirectingForge()
     app = create_app(settings, plugins=plugins)
     with TestClient(app, base_url="http://localhost:8000") as client:
-        client.get("/setup?token=open-sesame")
+        page = client.get("/setup?token=open-sesame").text
+        assert 'value="K7"' in page and "X<4" not in page
         form = client.post(STEP).text
         assert 'action="https://forge.test/new"' in form
         assert "http://localhost:8000/setup/forge/webhook/callback" in form
@@ -153,6 +159,8 @@ async def test_redirect_flow_checks_state(settings: Settings) -> None:
         done = client.get(f"{STEP}/callback?code=granted&state={state}")
         assert done.status_code == 200
         assert "&lt;b&gt;hi" in done.text
+        assert "https://forge.test/logo" in done.text and "/static/robots/owl.png" in done.text
+        assert client.get("/static/robots/owl.png").headers["content-type"] == "image/png"
         assert plugins.forge.webhook_secret == b"granted"  # type: ignore[attr-defined]
         again = client.get(f"{STEP}/callback?code=granted&state={state}")
         assert again.status_code == 400

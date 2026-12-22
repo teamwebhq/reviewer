@@ -14,7 +14,7 @@ Open **Repositories** and switch one on. If one is missing, the GitHub App isn't
 
 ### Open a pull request
 
-Open one that isn't a draft, or push to one that is already open. A check called **PR Reviewer** appears on it, and says that the review is running.
+Open one that isn't a draft, or push to one that is already open. A check called **Review By Robot** appears on it, and says that the review is running.
 
 For a pull request that is already open, you can also comment:
 

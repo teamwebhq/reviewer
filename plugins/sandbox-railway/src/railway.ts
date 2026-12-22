@@ -28,7 +28,7 @@ import {
 } from "./types.js";
 
 const WORKDIR = "/workspace";
-const LABELS_FILE = "/var/lib/pr-reviewer/sandbox.json";
+const LABELS_FILE = "/var/lib/reviewbyrobot/sandbox.json";
 const DEFAULT_IDLE_MINUTES = 60;
 const LIST_PAGE = 500;
 /** Labels are written straight after boot. Past this age, a sandbox without them isn't ours. */

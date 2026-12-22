@@ -1,7 +1,7 @@
 {
-  "name": "@pr-reviewer/sandbox-railway",
+  "name": "@reviewbyrobot/sandbox-railway",
   "version": "0.1.0",
-  "description": "Railway Sandboxes plugin for pr-reviewer (out-of-process, JSON-RPC over stdio)",
+  "description": "Railway Sandboxes plugin for reviewbyrobot (out-of-process, JSON-RPC over stdio)",
   "license": "MIT",
   "private": true,
   "type": "module",

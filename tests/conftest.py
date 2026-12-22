@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from pr_reviewer.commands import Commands
-from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
-from pr_reviewer.domain import (
+from reviewbyrobot.commands import Commands
+from reviewbyrobot.db import make_engine, make_sessionmaker, run_migrations
+from reviewbyrobot.domain import (
     AgentResult,
     AgentTask,
     AgentUsage,
@@ -21,15 +21,20 @@ from pr_reviewer.domain import (
     PullRequestRef,
     RepoRef,
 )
-from pr_reviewer.explain import Explainer
-from pr_reviewer.jobs import JobQueue
-from pr_reviewer.onboarding import Onboarding
-from pr_reviewer.plugins.fakes import FakeAgent, FakeForge, FakeSandboxProvider, MemoryArtifactStore
-from pr_reviewer.plugins.loader import Plugins
-from pr_reviewer.review import Reviewer
-from pr_reviewer.review_settings import ReviewSettingsStore
-from pr_reviewer.web.report import ReportPage
-from pr_reviewer.workspace import execute
+from reviewbyrobot.explain import Explainer
+from reviewbyrobot.jobs import JobQueue
+from reviewbyrobot.onboarding import Onboarding
+from reviewbyrobot.plugins.fakes import (
+    FakeAgent,
+    FakeForge,
+    FakeSandboxProvider,
+    MemoryArtifactStore,
+)
+from reviewbyrobot.plugins.loader import Plugins
+from reviewbyrobot.review import Reviewer
+from reviewbyrobot.review_settings import ReviewSettingsStore
+from reviewbyrobot.web.report import ReportPage
+from reviewbyrobot.workspace import execute
 
 REPO = RepoRef(forge="fake", owner="acme", name="app")
 REF = PullRequestRef(repo=REPO, number=1)

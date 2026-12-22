@@ -6,14 +6,14 @@ from pathlib import Path
 
 import pytest
 import yaml
-from pr_reviewer_claude import ClaudeAgent
-from pr_reviewer_claude.agent import DEFAULT_MODEL
-from pr_reviewer_claude.cli import parse
+from reviewbyrobot_claude import ClaudeAgent
+from reviewbyrobot_claude.agent import DEFAULT_MODEL
+from reviewbyrobot_claude.cli import parse
 
-from pr_reviewer.domain import AgentResult, Resources, Sandbox, Skill
-from pr_reviewer.plugins import PluginError
-from pr_reviewer.plugins.fakes import FakeSandboxProvider
-from pr_reviewer.plugins.loader import load
+from reviewbyrobot.domain import AgentResult, Resources, Sandbox, Skill
+from reviewbyrobot.plugins import PluginError
+from reviewbyrobot.plugins.fakes import FakeSandboxProvider
+from reviewbyrobot.plugins.loader import load
 from tests.conformance.agent import ANSWER, AgentConformance, task
 
 APP = b"def add(a, b):\n    return a - b\n"
@@ -39,7 +39,7 @@ def agent(fake_cli: Path) -> ClaudeAgent:
 async def provider(tmp_path: Path, fake_cli: Path, monkeypatch: pytest.MonkeyPatch):
     # The fake sandbox runs commands on this machine: make sure they find the fake CLI only.
     monkeypatch.setattr(
-        "pr_reviewer_claude.agent.PATH_PREFIX", f'export PATH="{fake_cli.parent}:/usr/bin:/bin"'
+        "reviewbyrobot_claude.agent.PATH_PREFIX", f'export PATH="{fake_cli.parent}:/usr/bin:/bin"'
     )
     return FakeSandboxProvider({"root": str(tmp_path / "sandboxes")})
 

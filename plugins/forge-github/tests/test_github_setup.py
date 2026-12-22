@@ -5,12 +5,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fake_github import FakeGitHub
-from pr_reviewer_github import GitHubForge
-from pr_reviewer_github.setup import SIGN_IN_PATH
+from reviewbyrobot_github import GitHubForge
+from reviewbyrobot_github.setup import SIGN_IN_PATH, settings_url
 
-from pr_reviewer.plugins import PluginError, RedirectSetup
-from pr_reviewer.plugins.interfaces import SignIn
-from pr_reviewer.web.readers import CALLBACK
+from reviewbyrobot.plugins import PluginError, RedirectSetup
+from reviewbyrobot.plugins.interfaces import SignIn
+from reviewbyrobot.web.readers import CALLBACK
 
 
 def redirect(base_url: str, **values: str):
@@ -24,7 +24,10 @@ def redirect(base_url: str, **values: str):
 
 
 def test_manifest_for_a_public_deployment() -> None:
-    target, manifest = redirect("https://reviewer.example.com", organization="acme")
+    target, manifest = redirect(
+        "https://reviewer.example.com", organization="acme", name="K7-X4 Inspector"
+    )
+    assert manifest["name"] == "K7-X4 Inspector"
     assert urlsplit(target.url).path == "/organizations/acme/settings/apps/new"
     assert parse_qs(urlsplit(target.url).query) == {"state": ["s t"]}
     assert manifest["hook_attributes"]["url"] == "https://reviewer.example.com/webhooks/github"
@@ -38,6 +41,20 @@ def test_manifest_for_a_local_address_has_no_webhook(base: str) -> None:
     target, manifest = redirect(base)
     assert urlsplit(target.url).path == "/settings/apps/new"
     assert "hook_attributes" not in manifest and "default_events" not in manifest
+    assert 0 < len(manifest["name"]) <= 34
+
+
+def test_says_where_the_logo_goes() -> None:
+    app = {"slug": "k7-x4", "owner": {"login": "acme", "type": "Organization"}}
+    url = "https://github.com/organizations/acme/settings/apps/k7-x4"
+    assert settings_url("https://github.com", app) == url
+    app["owner"] = {"login": "ann", "type": "User"}
+    assert settings_url("https://github.com", app) == "https://github.com/settings/apps/k7-x4"
+    options = {"app_id": "42", "private_key": "PEM", "slug": "k7-x4"}
+    assert GitHubForge().setup_steps()[0].logo_url is None
+    assert GitHubForge({**options, "settings_url": url}).setup_steps()[0].logo_url == url
+    # An App from before the address was kept
+    assert GitHubForge(options).setup_steps()[0].logo_url == "https://github.com/apps/k7-x4"
 
 
 async def test_code_becomes_credentials(github: FakeGitHub) -> None:

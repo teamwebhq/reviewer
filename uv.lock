@@ -9,9 +9,9 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "pr-reviewer",
-    "pr-reviewer-claude",
-    "pr-reviewer-github",
+    "reviewbyrobot",
+    "reviewbyrobot-claude",
+    "reviewbyrobot-github",
 ]
 
 [[package]]
@@ -670,89 +670,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pr-reviewer"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "aiosqlite" },
-    { name = "alembic" },
-    { name = "cryptography" },
-    { name = "fastapi" },
-    { name = "jinja2" },
-    { name = "pydantic" },
-    { name = "pydantic-settings" },
-    { name = "python-dotenv" },
-    { name = "python-multipart" },
-    { name = "pyyaml" },
-    { name = "sqlalchemy", extra = ["asyncio"] },
-    { name = "uvicorn", extra = ["standard"] },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "httpx" },
-    { name = "pr-reviewer-claude" },
-    { name = "pr-reviewer-github" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "aiosqlite", specifier = ">=0.20" },
-    { name = "alembic", specifier = ">=1.14" },
-    { name = "cryptography", specifier = ">=51.0.1" },
-    { name = "fastapi", specifier = ">=0.115" },
-    { name = "jinja2", specifier = ">=3.1" },
-    { name = "pydantic", specifier = ">=2.10" },
-    { name = "pydantic-settings", specifier = ">=2.6" },
-    { name = "python-dotenv", specifier = ">=1.2" },
-    { name = "python-multipart", specifier = ">=0.0.20" },
-    { name = "pyyaml", specifier = ">=6" },
-    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "httpx", specifier = ">=0.28" },
-    { name = "pr-reviewer-claude", editable = "plugins/agent-claude" },
-    { name = "pr-reviewer-github", editable = "plugins/forge-github" },
-    { name = "pytest", specifier = ">=8.3" },
-    { name = "pytest-asyncio", specifier = ">=0.25" },
-    { name = "ruff", specifier = ">=0.8" },
-]
-
-[[package]]
-name = "pr-reviewer-claude"
-version = "0.1.0"
-source = { editable = "plugins/agent-claude" }
-dependencies = [
-    { name = "pr-reviewer" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "pr-reviewer", editable = "." }]
-
-[[package]]
-name = "pr-reviewer-github"
-version = "0.1.0"
-source = { editable = "plugins/forge-github" }
-dependencies = [
-    { name = "githubkit", extra = ["auth-app"] },
-    { name = "httpx" },
-    { name = "pr-reviewer" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "githubkit", extras = ["auth-app"], specifier = ">=0.18,<0.19" },
-    { name = "httpx", specifier = ">=0.28" },
-    { name = "pr-reviewer", editable = "." },
-]
-
-[[package]]
 name = "pycparser"
 version = "3.12"
 source = { registry = "https://pypi.org/simple" }
@@ -974,6 +891,89 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/eb/d7/b00074526c27e4fb2076a4d8e749c9647b8124ca21b2429f9bb8d67e6db1/pyyaml-6.0.5-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:ac872f477d3bc86414a25276fa040f2845e90436b9d1ab1615a59e67435b88df", size = 846283, upload-time = "2026-12-15T00:32:37.545Z" },
     { url = "https://files.pythonhosted.org/packages/26/16/4ac78656daf5b8882e19d779e85039bc70869a01ef8d855f9c7caf9d0319/pyyaml-6.0.5-cp315-cp315t-win_amd64.whl", hash = "sha256:0ca525bb8f626a083c253ec7ce5ab1df26e9452055511fab49b936b080a012fd", size = 163718, upload-time = "2026-12-15T00:32:38.68Z" },
     { url = "https://files.pythonhosted.org/packages/bb/39/75ea031221bd3a4529c1004e500591678965377152abb2c6fd6a6d8cbf26/pyyaml-6.0.5-cp315-cp315t-win_arm64.whl", hash = "sha256:36eb9133875df9c67a76d2896f6ca8bfd02202e7b1b133ded8986c585e7a02a3", size = 157506, upload-time = "2026-12-15T00:32:39.681Z" },
+]
+
+[[package]]
+name = "reviewbyrobot"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "aiosqlite" },
+    { name = "alembic" },
+    { name = "cryptography" },
+    { name = "fastapi" },
+    { name = "jinja2" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "python-dotenv" },
+    { name = "python-multipart" },
+    { name = "pyyaml" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "httpx" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "reviewbyrobot-claude" },
+    { name = "reviewbyrobot-github" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiosqlite", specifier = ">=0.20" },
+    { name = "alembic", specifier = ">=1.14" },
+    { name = "cryptography", specifier = ">=51.0.1" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "jinja2", specifier = ">=3.1" },
+    { name = "pydantic", specifier = ">=2.10" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
+    { name = "python-dotenv", specifier = ">=1.2" },
+    { name = "python-multipart", specifier = ">=0.0.20" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "pytest", specifier = ">=8.3" },
+    { name = "pytest-asyncio", specifier = ">=0.25" },
+    { name = "reviewbyrobot-claude", editable = "plugins/agent-claude" },
+    { name = "reviewbyrobot-github", editable = "plugins/forge-github" },
+    { name = "ruff", specifier = ">=0.8" },
+]
+
+[[package]]
+name = "reviewbyrobot-claude"
+version = "0.1.0"
+source = { editable = "plugins/agent-claude" }
+dependencies = [
+    { name = "reviewbyrobot" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "reviewbyrobot", editable = "." }]
+
+[[package]]
+name = "reviewbyrobot-github"
+version = "0.1.0"
+source = { editable = "plugins/forge-github" }
+dependencies = [
+    { name = "githubkit", extra = ["auth-app"] },
+    { name = "httpx" },
+    { name = "reviewbyrobot" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "githubkit", extras = ["auth-app"], specifier = ">=0.18,<0.19" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "reviewbyrobot", editable = "." },
 ]
 
 [[package]]

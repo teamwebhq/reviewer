@@ -1,4 +1,4 @@
-// Installs PR Reviewer on Railway, or upgrades it. It looks at what is there and does the rest, so
+// Installs Review By Robot on Railway, or upgrades it. It looks at what is there and does the rest, so
 // running it again after an interruption is fine.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -26,7 +26,7 @@ import { WebUi, health, problemWithToken } from "./reviewer.ts";
 
 const REPO = "teamwebhq/reviewer";
 const DOCS = "https://pr-reviewer-docs.up.railway.app/docs";
-const USAGE = `Installs PR Reviewer on Railway, or upgrades it.
+const USAGE = `Installs Review By Robot on Railway, or upgrades it.
 
   --yes    don't ask anything: upgrade, or install with the defaults
   --help   show this`;
@@ -130,11 +130,11 @@ async function askForProject(): Promise<{ workspaceId: string; name: string; reg
     );
   }
   const name = unattended
-    ? "pr-reviewer"
+    ? "reviewbyrobot"
     : await answer(
         ask.text({
           message: "What should the project be called?",
-          initialValue: "pr-reviewer",
+          initialValue: "reviewbyrobot",
           validate: (v) => (v?.trim() ? undefined : "It needs a name"),
         }),
       );
@@ -322,9 +322,9 @@ async function connectGitHub(web: WebUi): Promise<void> {
     [
       "The reviewer works as a GitHub App of your own. In the browser:",
       "",
-      "  1. Say who owns your repositories, and press Continue",
-      "  2. Give the App a name, and create it",
-      "  3. Follow “Next step” to install it on your repositories",
+      "  1. Pick a name for it, say who owns your repositories, and create it",
+      "  2. Follow “Next step” to install it on your repositories",
+      "  3. Give it a face, if you like",
     ].join("\n"),
     "Last part: GitHub",
   );
@@ -385,7 +385,7 @@ async function connect(target: Install): Promise<void> {
 // -------------------------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-  ask.intro(styleText(["bgGreen", "black"], " PR Reviewer "));
+  ask.intro(styleText(["bgGreen", "black"], " Review By Robot "));
   await signIn();
   const commit = newCommit();
   const all = await step("Looking for a reviewer in your account", "Looked in your account", () =>

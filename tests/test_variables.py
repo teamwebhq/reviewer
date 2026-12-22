@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import pytest
 
-from pr_reviewer.db.models import utcnow
-from pr_reviewer.domain import AgentResult
-from pr_reviewer.environment import Environments
-from pr_reviewer.plugin_settings import PluginSettings
-from pr_reviewer.repo_config import InvalidConfig, parse
-from pr_reviewer.review_settings import Autofix
-from pr_reviewer.variables import InvalidVariables, Variables, env_file, parse_env, redact
+from reviewbyrobot.db.models import utcnow
+from reviewbyrobot.domain import AgentResult
+from reviewbyrobot.environment import Environments
+from reviewbyrobot.plugin_settings import PluginSettings
+from reviewbyrobot.repo_config import InvalidConfig, parse
+from reviewbyrobot.review_settings import Autofix
+from reviewbyrobot.variables import InvalidVariables, Variables, env_file, parse_env, redact
 from tests.conftest import FINDING, REF, REPO, LocalForge
 from tests.test_environment import CONFIG, commit, look_inside, snapshots
 from tests.test_fixes import App, WorkingAgent

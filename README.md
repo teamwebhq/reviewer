@@ -1,5 +1,5 @@
 <p align="center"><img src="website/static/images/logo.svg" width="56" height="56" alt=""></p>
-<h1 align="center">PR Reviewer</h1>
+<h1 align="center">Review By Robot</h1>
 <p align="center">A self-hosted pull request reviewer that runs your app, shows you what changed, and fixes what you tell it to.</p>
 <p align="center"><a href="https://pr-reviewer-docs.up.railway.app/"><b>Documentation</b></a> · <a href="https://pr-reviewer-docs.up.railway.app/docs/getting-started/">Install it on Railway</a> · <a href="https://pr-reviewer-docs.up.railway.app/docs/reference/commands/">Commands</a></p>
 
@@ -43,7 +43,7 @@ uv sync
 uv run pytest
 ```
 
-[Contributing](https://pr-reviewer-docs.up.railway.app/docs/contributing/) shows how to run it and where things are. [docs/PLAN.md](docs/PLAN.md) has the design. The documentation is in [website/](website/).
+[Contributing](https://pr-reviewer-docs.up.railway.app/docs/contributing/) shows how to run it and where things are. The documentation is in [website/](website/).
 
 ## License
 

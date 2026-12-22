@@ -1,6 +1,6 @@
 ---
 title: Getting started
-description: Install PR Reviewer on Railway, connect it to GitHub and Claude, and get a first review.
+description: Install Review By Robot on Railway, connect it to GitHub and Claude, and get a first review.
 weight: 2
 ---
 

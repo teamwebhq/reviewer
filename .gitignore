@@ -11,3 +11,6 @@ node_modules/
 *.db-wal
 *.db-shm
 .env
+
+# Notes on the design, kept out of the repository
+/docs/

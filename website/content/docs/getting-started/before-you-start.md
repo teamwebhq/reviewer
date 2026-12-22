@@ -1,6 +1,6 @@
 ---
 title: Before you start
-description: The accounts, tools and plans that PR Reviewer needs, and what running it costs.
+description: The accounts, tools and plans that Review By Robot needs, and what running it costs.
 weight: 1
 ---
 

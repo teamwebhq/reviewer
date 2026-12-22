@@ -4,17 +4,17 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-import pr_reviewer.app_check as app_check
-from pr_reviewer.domain import Mergeability
-from pr_reviewer.environment import Environments
-from pr_reviewer.plugins.interfaces import PluginError
-from pr_reviewer.plugins.loader import Plugins
-from pr_reviewer.plugins.stores import DiskArtifactStore
-from pr_reviewer.repo_config import InvalidConfig, cache_key, parse
-from pr_reviewer.review import Reviewer
-from pr_reviewer.review_settings import Autofix
-from pr_reviewer.screenshots import Shot
-from pr_reviewer.workspace import execute
+import reviewbyrobot.app_check as app_check
+from reviewbyrobot.domain import Mergeability
+from reviewbyrobot.environment import Environments
+from reviewbyrobot.plugins.interfaces import PluginError
+from reviewbyrobot.plugins.loader import Plugins
+from reviewbyrobot.plugins.stores import DiskArtifactStore
+from reviewbyrobot.repo_config import InvalidConfig, cache_key, parse
+from reviewbyrobot.review import Reviewer
+from reviewbyrobot.review_settings import Autofix
+from reviewbyrobot.screenshots import Shot
+from reviewbyrobot.workspace import execute
 from tests.conftest import FINDING, REF, REPO, LocalForge, git
 from tests.test_fixes import PUSHED, App, WorkingAgent
 from tests.test_fixes import agent as agent
@@ -212,7 +212,7 @@ async def test_screenshots(sessions, plugins, forge, agent, monkeypatch, public_
         pass
 
     monkeypatch.setattr(app_check, "take", take)
-    monkeypatch.setattr("pr_reviewer.environment.install_browser", install)
+    monkeypatch.setattr("reviewbyrobot.environment.install_browser", install)
     commit(forge, "main", config=CONFIG + ROUTES)
     commit(forge, "feature", config=CONFIG + ROUTES)
     await Reviewer(sessions, plugins, public_url).review(REF)

@@ -62,7 +62,10 @@
 .home .facts dt { font-weight: 650; padding-top: 1rem; border-top: 2px solid var(--pr-accent); }
 .home .facts dd { margin-top: .4rem; color: var(--pr-muted); line-height: 1.6; }
 .home .start { padding: 2.5rem; border-radius: 14px; background: var(--pr-wash); border: 1px solid var(--pr-line); }
+.home .robots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem; margin-top: 2rem; }
+.home .robots img { display: block; width: 100%; height: auto; border-radius: 18%; }
 @media (max-width: 800px) {
+  .home .robots { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
   .home section { margin-top: 4rem; }
   .home .split, .home .split.flip, .home .facts { grid-template-columns: minmax(0, 1fr); }
   .home .split.flip > :first-child { order: 2; }

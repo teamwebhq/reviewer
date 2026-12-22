@@ -1,5 +1,5 @@
 ---
-title: PR Reviewer
+title: Review By Robot
 description: A self-hosted pull request reviewer that runs your app, shows you what changed, and fixes what you tell it to.
 layout: hextra-home
 toc: false
@@ -8,7 +8,7 @@ toc: false
 <div class="home not-prose">
 
 <h1>A reviewer that runs your app</h1>
-<p class="lead">PR Reviewer reads every pull request, starts your app with the change, and clicks through it like a user would. You get findings to answer in your own words, and a report that explains the change.</p>
+<p class="lead">Review By Robot reads every pull request, starts your app with the change, and clicks through it like a user would. You get findings to answer in your own words, and a report that explains the change.</p>
 <div class="actions"><a class="go" href="docs/getting-started/">Install it on Railway</a><a class="go quiet" href="docs/">How it works</a></div>
 
 <div class="hero-pic">
@@ -44,6 +44,12 @@ toc: false
 <p class="body"><a href="docs/guide/report/">The report</a></p>
 </div>
 {{< pic name="report-ask" alt="Two interface ideas are ticked, and a bar offers to have the reviewer fix them or to copy them for a coding agent" >}}
+</section>
+
+<section>
+<h2>Give it a name and a face</h2>
+<p>The setup suggests names that are unlikely to be taken, such as K7-X4 Inspector or Rusty QV-38. Pick one of twelve robots to go with it, and it is easy to spot between your colleagues.</p>
+<div class="robots">{{< robots >}}</div>
 </section>
 
 <section>

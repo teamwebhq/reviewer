@@ -1,0 +1,7 @@
+<p class="muted">Pick a picture to download it. Then <a href="{{ logo_url }}" target="_blank" rel="noreferrer">open
+the settings</a> and upload it as the logo.</p>
+<ul class="faces">
+{% for id, label in robots.items() %}
+<li><a href="/static/robots/{{ id }}.png" download="{{ id }}-robot.png" title="Download {{ label }}"><img src="/static/robots/{{ id }}.svg" width="96" height="96" alt="">{{ label }}</a></li>
+{% endfor %}
+</ul>

@@ -17,7 +17,7 @@ if (!existsSync(CLI)) {
 const ENV = { ...process.env, _: CLI };
 
 /** Everything the CLI printed, for when something goes wrong. Never secrets: see `quiet`. */
-export const LOG = join(mkdtempSync(join(tmpdir(), "pr-reviewer-")), "setup.log");
+export const LOG = join(mkdtempSync(join(tmpdir(), "reviewbyrobot-")), "setup.log");
 
 export class RailwayError extends Error {}
 

@@ -7,11 +7,11 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from pr_reviewer.app import create_app
-from pr_reviewer.config import Settings
-from pr_reviewer.domain import Permission
-from pr_reviewer.plugins.interfaces import PluginError
-from pr_reviewer.reports import Reports
+from reviewbyrobot.app import create_app
+from reviewbyrobot.config import Settings
+from reviewbyrobot.domain import Permission
+from reviewbyrobot.plugins.interfaces import PluginError
+from reviewbyrobot.reports import Reports
 from tests.conftest import REF, REPO
 
 BASE = "https://reviewer.example"
@@ -102,7 +102,7 @@ def test_cookie_of_someone_else_or_from_the_past(client, report, monkeypatch) ->
     client.cookies.clear()
     changed = f"reader=YW5u.{expires}.{signature}"
     assert client.get(report, headers={"Cookie": changed}).status_code == 401
-    monkeypatch.setattr("pr_reviewer.web.readers.SESSION_S", -1)
+    monkeypatch.setattr("reviewbyrobot.web.readers.SESSION_S", -1)
     sign_in(client, report, "ann")
     past = client.cookies.get("reader")
     assert past is None or client.get(report).status_code == 401

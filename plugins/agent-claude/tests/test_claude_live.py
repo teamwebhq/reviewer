@@ -1,6 +1,6 @@
 """The agent suite with real Claude in a real Railway sandbox.
 
-Needs PR_REVIEWER_TEST_RAILWAY_TOKEN and PR_REVIEWER_TEST_CLAUDE_TOKEN, and the claude CLI on
+Needs REVIEWBYROBOT_TEST_RAILWAY_TOKEN and REVIEWBYROBOT_TEST_CLAUDE_TOKEN, and the claude CLI on
 this machine for `complete`.
 """
 
@@ -9,19 +9,19 @@ from __future__ import annotations
 import os
 
 import pytest
-from pr_reviewer_claude import ClaudeAgent
+from reviewbyrobot_claude import ClaudeAgent
 
-from pr_reviewer.domain import Resources, Sandbox
-from pr_reviewer.plugins import SandboxProvider
-from pr_reviewer.plugins.loader import load
+from reviewbyrobot.domain import Resources, Sandbox
+from reviewbyrobot.plugins import SandboxProvider
+from reviewbyrobot.plugins.loader import load
 from tests.conformance.agent import AgentConformance, task
 from tests.conformance.sandbox import run
 
-RAILWAY = os.environ.get("PR_REVIEWER_TEST_RAILWAY_TOKEN")
-CLAUDE = os.environ.get("PR_REVIEWER_TEST_CLAUDE_TOKEN")
+RAILWAY = os.environ.get("REVIEWBYROBOT_TEST_RAILWAY_TOKEN")
+CLAUDE = os.environ.get("REVIEWBYROBOT_TEST_CLAUDE_TOKEN")
 
 pytestmark = pytest.mark.skipif(
-    not (RAILWAY and CLAUDE), reason="needs PR_REVIEWER_TEST_{RAILWAY,CLAUDE}_TOKEN"
+    not (RAILWAY and CLAUDE), reason="needs REVIEWBYROBOT_TEST_{RAILWAY,CLAUDE}_TOKEN"
 )
 
 APP = b"def add(a, b):\n    return a - b\n"

@@ -1,6 +1,6 @@
 """The forge suite on real GitHub.
 
-Set PR_REVIEWER_TEST_GITHUB_REPO=owner/name to a throwaway repository that the App is
+Set REVIEWBYROBOT_TEST_GITHUB_REPO=owner/name to a throwaway repository that the App is
 installed on. The App's credentials come from the reviewer's own database, where the setup
 wizard put them (DATABASE_PATH and ENCRYPTION_KEY, or .env). Each run opens a pull request,
 and closes it and deletes its branch at the end.
@@ -16,11 +16,11 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from pr_reviewer_github import GitHubForge
+from reviewbyrobot_github import GitHubForge
 
-from pr_reviewer.config import Settings
-from pr_reviewer.db import make_engine, make_sessionmaker
-from pr_reviewer.domain import (
+from reviewbyrobot.config import Settings
+from reviewbyrobot.db import make_engine, make_sessionmaker
+from reviewbyrobot.domain import (
     CheckState,
     CheckStatus,
     Finding,
@@ -32,15 +32,15 @@ from pr_reviewer.domain import (
     PullRequestRef,
     RepoRef,
 )
-from pr_reviewer.plugin_settings import PluginSettings
-from pr_reviewer.plugins import HeadMoved
+from reviewbyrobot.plugin_settings import PluginSettings
+from reviewbyrobot.plugins import HeadMoved
 from tests.conformance.forge import ForgeConformance
 
-TARGET = os.environ.get("PR_REVIEWER_TEST_GITHUB_REPO", "")
+TARGET = os.environ.get("REVIEWBYROBOT_TEST_GITHUB_REPO", "")
 CONTENT = "".join(f"line {n}\n" for n in range(1, 41))
 
 pytestmark = [
-    pytest.mark.skipif(not TARGET, reason="set PR_REVIEWER_TEST_GITHUB_REPO to run on GitHub"),
+    pytest.mark.skipif(not TARGET, reason="set REVIEWBYROBOT_TEST_GITHUB_REPO to run on GitHub"),
     pytest.mark.asyncio(loop_scope="class"),
 ]
 

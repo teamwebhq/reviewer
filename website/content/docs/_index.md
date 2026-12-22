@@ -1,11 +1,11 @@
 ---
 title: Documentation
 linkTitle: Introduction
-description: What PR Reviewer does, how its parts fit together, and where to start.
+description: What Review By Robot does, how its parts fit together, and where to start.
 weight: 1
 ---
 
-PR Reviewer is a GitHub App that you host yourself. When someone opens or updates a pull request, it checks the code out in a throwaway sandbox and has Claude review it there.
+Review By Robot is a GitHub App that you host yourself. When someone opens or updates a pull request, it checks the code out in a throwaway sandbox and has Claude review it there.
 
 ## What it does
 

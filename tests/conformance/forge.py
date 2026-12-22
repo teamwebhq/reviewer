@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from pr_reviewer.domain import Finding, PullRequest
-from pr_reviewer.plugins import Capability, Forge, WebhookRejected
+from reviewbyrobot.domain import Finding, PullRequest
+from reviewbyrobot.plugins import Capability, Forge, WebhookRejected
 
 
 def finding(n: int) -> Finding:

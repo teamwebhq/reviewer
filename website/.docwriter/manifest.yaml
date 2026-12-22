@@ -3,22 +3,22 @@ project:
   root: ../
   type: python-web-app
   framework: fastapi
-last_processed_sha: 8ae1abeeef4f7eeea3c34f73e1dc17f27627b070
+last_processed_sha: a22c7bc192f5e785cf05f77cbcaced10724a84d2
 last_run: '2026-12-22'
 features:
   - id: introduction
     name: Introduction
     sources:
-      - src/pr_reviewer/app.py
-      - src/pr_reviewer/review.py
+      - src/reviewbyrobot/app.py
+      - src/reviewbyrobot/review.py
     page: content/docs/_index.md
-    source_hash: 56612ff387b90a15e2ea79e75ca3b299ecd5b741f4c06d4d8b9ac748b1b8dc51
+    source_hash: e4f18b67cf16c7fa802124ad1db528fa7f4b7f90cc88d0de48537e76c7a58924
     status: documented
   - id: requirements
     name: Requirements and costs
     sources:
       - deploy/railway/railway.ts
-      - src/pr_reviewer/config.py
+      - src/reviewbyrobot/config.py
     page: content/docs/getting-started/before-you-start.md
     source_hash: 786b44f4c9949b4a86bb01b285b299b5158f2cabfee33ab7d9baaa44f21f611d
     status: documented
@@ -29,203 +29,203 @@ features:
       - deploy/railway/project.ts
       - deploy/railway/railway.ts
       - website/static/install.sh
-      - src/pr_reviewer/web/auth.py
+      - src/reviewbyrobot/web/auth.py
     page: content/docs/getting-started/install.md
-    source_hash: ac437fe84c6770e5585f23e75a49a5c5cbad3a7c040dfea6a1eec650d19c9bc6
+    source_hash: 07bfca0514dc78b9e00c266cca9f9649992e17b87b40bf1a080be77885aae3c7
     status: documented
   - id: connections
     name: Connecting accounts
     sources:
-      - src/pr_reviewer/web/setup.py
-      - plugins/forge-github/src/pr_reviewer_github/setup.py
-      - plugins/agent-claude/src/pr_reviewer_claude/agent.py
+      - src/reviewbyrobot/web/setup.py
+      - plugins/forge-github/src/reviewbyrobot_github/setup.py
+      - plugins/agent-claude/src/reviewbyrobot_claude/agent.py
       - plugins/sandbox-railway/src/railway.ts
     page: content/docs/getting-started/connect.md
-    source_hash: 0da5885352ddfc8999b3ef9b3cc7ca3a9ee467e552438cc1beb6209b00e66b42
+    source_hash: f9c7641d523f80ecae9a77498ac2d3cdc83256888c4ef11ed5fad9154caf99ec
     status: documented
   - id: first-review
     name: First review
     sources:
-      - src/pr_reviewer/web/pages.py
-      - src/pr_reviewer/review.py
+      - src/reviewbyrobot/web/pages.py
+      - src/reviewbyrobot/review.py
     page: content/docs/getting-started/first-review.md
-    source_hash: d16e9f7da8a16edb27c8cfec14b16841a273105176c24c12bf07a89ed1c008fc
+    source_hash: 6c8c7ca3aa56a45a36d7fd5ed3e2fbd413954191d2404eb22922c555686cadef
     status: documented
   - id: reviews
     name: Reviews
     sources:
-      - src/pr_reviewer/review.py
-      - src/pr_reviewer/findings.py
+      - src/reviewbyrobot/review.py
+      - src/reviewbyrobot/findings.py
     page: content/docs/guide/reviews.md
-    source_hash: 545f2036ee1c4165614d46c61af1ade2f0879281a60844768f470b71d29c2cfc
+    source_hash: 5fcaf75c17d019b37ff01325cc0181ba1eb31fe99f78906c4ee00efed5b2a329
     status: documented
   - id: replies
     name: Replies and commands
     sources:
-      - src/pr_reviewer/replies.py
-      - src/pr_reviewer/commands.py
-      - src/pr_reviewer/items.py
-      - src/pr_reviewer/asked.py
+      - src/reviewbyrobot/replies.py
+      - src/reviewbyrobot/commands.py
+      - src/reviewbyrobot/items.py
+      - src/reviewbyrobot/asked.py
     page: content/docs/guide/replies.md
-    source_hash: 8a0bf4d9455251d5f9098e525459762d5460d8a21f1b6e12133b82a33bb62f83
+    source_hash: e7f91caf9e4bc229cca24d7bc14ab5cf80c3b9c2a757fd340afed3847b8df952
     status: documented
   - id: fixes
     name: Fixes and conflicts
     sources:
-      - src/pr_reviewer/fixes.py
-      - src/pr_reviewer/conflicts.py
-      - src/pr_reviewer/review_settings.py
+      - src/reviewbyrobot/fixes.py
+      - src/reviewbyrobot/conflicts.py
+      - src/reviewbyrobot/review_settings.py
     page: content/docs/guide/fixes.md
-    source_hash: c20d2e09b0d9700a5a3e17531142531aa882fc0d5717e8d2815b977d5d0c0e83
+    source_hash: 40dd305f2041f59a98479786dbb4a2ac42907ccf491cf628a8eaa0d9dfc08606
     status: documented
   - id: report
     name: The report
     sources:
-      - src/pr_reviewer/reports.py
-      - src/pr_reviewer/explain.py
-      - src/pr_reviewer/web/report.py
-      - src/pr_reviewer/web/readers.py
-      - src/pr_reviewer/cleanup.py
+      - src/reviewbyrobot/reports.py
+      - src/reviewbyrobot/explain.py
+      - src/reviewbyrobot/web/report.py
+      - src/reviewbyrobot/web/readers.py
+      - src/reviewbyrobot/cleanup.py
     page: content/docs/guide/report.md
-    source_hash: 44f59c162d8625c073567081289b47c4714b4f187dd97ba2843638a70a34f9cc
+    source_hash: 8fd541e717551cf504c802a4c71e6077a4801fe8ce350a1004c74c0f8e07640f
     status: documented
   - id: coding-agents
     name: Coding agents
     sources:
-      - src/pr_reviewer/web/agent.py
+      - src/reviewbyrobot/web/agent.py
     page: content/docs/guide/coding-agents.md
-    source_hash: f5113f216bf8fe91152babb21c642ccad06552a98ec00b29bdf915e60650cc98
+    source_hash: 570c2bb06bb97ef738148c1193187a134507475ae5b6ae83a12d77e7bbe5f26d
     status: documented
   - id: settings
     name: Settings
     sources:
-      - src/pr_reviewer/review_settings.py
-      - src/pr_reviewer/web/pages.py
+      - src/reviewbyrobot/review_settings.py
+      - src/reviewbyrobot/web/pages.py
     page: content/docs/guide/settings.md
-    source_hash: 20cc174f345380e28e2ccac5b9c8f06d7137588aa8c93fa8b635076d6a17db47
+    source_hash: 28aa082541adcc6fe8ac51170fe4d5f910f56e57b37c1220c50ae74f58a327da
     status: documented
   - id: skills
     name: Skills
     sources:
-      - src/pr_reviewer/skill_upload.py
-      - src/pr_reviewer/review_settings.py
+      - src/reviewbyrobot/skill_upload.py
+      - src/reviewbyrobot/review_settings.py
     page: content/docs/guide/skills.md
-    source_hash: 621c1a429e8d757ba21d893d492ac7d361b64def60495b9745eda545a6015391
+    source_hash: 0c04bebae8a99ec4d81b7fd067dca2a930bbedab596b0a93461c87015a378da0
     status: documented
   - id: running-the-app
     name: Running the app
     sources:
-      - src/pr_reviewer/environment.py
-      - src/pr_reviewer/onboarding.py
-      - src/pr_reviewer/app_check.py
-      - src/pr_reviewer/screenshots.py
+      - src/reviewbyrobot/environment.py
+      - src/reviewbyrobot/onboarding.py
+      - src/reviewbyrobot/app_check.py
+      - src/reviewbyrobot/screenshots.py
     page: content/docs/your-app/_index.md
-    source_hash: b240ce58db76c94a08a03b01e33f3efbc988024737cbeae36f087c59196d526a
+    source_hash: 385501e3eb492972ac7d9a6be8425bbebbdbe295d18fd441a2969a93340f04c5
     status: documented
   - id: variables
     name: Variables and secrets
     sources:
-      - src/pr_reviewer/variables.py
-      - src/pr_reviewer/repo_config.py
+      - src/reviewbyrobot/variables.py
+      - src/reviewbyrobot/repo_config.py
     page: content/docs/your-app/variables.md
-    source_hash: 97bc4d5f59a2e9cf055383a48d67ceae00cbf77de1fffa3d0139a87aeb99c737
+    source_hash: b6e9dacd37cd4b81909806a17a7b349300fc37a0e47526d2dfe0f88808c73302
     status: documented
   - id: projections
     name: Projections
     sources:
-      - src/pr_reviewer/projections.py
-      - src/pr_reviewer/repo_config.py
+      - src/reviewbyrobot/projections.py
+      - src/reviewbyrobot/repo_config.py
     page: content/docs/your-app/projections.md
-    source_hash: 213229d4f03565176b5d2a8850e0b65bee20032c4a05ea3c6a0f235148421e3a
+    source_hash: ee3ebfdf525ef4384e6f757b8a48419d1043d0dfc3c814e18b098282d5bfe37a
     status: documented
   - id: commands
     name: Commands reference
     sources:
-      - src/pr_reviewer/commands.py
-      - src/pr_reviewer/items.py
+      - src/reviewbyrobot/commands.py
+      - src/reviewbyrobot/items.py
     page: content/docs/reference/commands.md
-    source_hash: f34ff11d9164c4dfc7c4b2ba6e4de00c4b38eeb939d22dc60eb5cc153fdc51f1
+    source_hash: dbdad00e1509ac5352c5f18b1250fbcfa27878a2a5af68ade5acdb8f05f9f919
     status: documented
   - id: reviewer-yml
     name: .reviewer.yml
     sources:
-      - src/pr_reviewer/repo_config.py
-      - src/pr_reviewer/environment.py
+      - src/reviewbyrobot/repo_config.py
+      - src/reviewbyrobot/environment.py
     page: content/docs/reference/reviewer-yml.md
-    source_hash: cafb70a3692e7e056a26f12bf28c11f3990fa0562fd92d7f1b80f2631df53805
+    source_hash: 7e400f9da515cb2e009ce7a16e4188484a84976b40d7bb963f95966f54691bb0
     status: documented
   - id: configuration
     name: Configuration
     sources:
-      - src/pr_reviewer/config.py
-      - src/pr_reviewer/__main__.py
+      - src/reviewbyrobot/config.py
+      - src/reviewbyrobot/__main__.py
     page: content/docs/reference/configuration.md
-    source_hash: fc3f1f8bf8bc32de3b59e497edcf067ceef6fa237e60a7b3e31a2c03b7618a8b
+    source_hash: ffd90e392ab52bccb08d1885060496ae73171f3e7d69d6a6f3ce6ac4b4a62005
     status: documented
     notes: >-
       PLUGIN_FORGE_URL (GitHub Enterprise Server) exists in the code, but was never tried on a real server. The page says so.
   - id: github-app
     name: GitHub App
     sources:
-      - plugins/forge-github/src/pr_reviewer_github/setup.py
-      - plugins/forge-github/src/pr_reviewer_github/forge.py
-      - src/pr_reviewer/web/readers.py
+      - plugins/forge-github/src/reviewbyrobot_github/setup.py
+      - plugins/forge-github/src/reviewbyrobot_github/forge.py
+      - src/reviewbyrobot/web/readers.py
     page: content/docs/reference/github-app.md
-    source_hash: 782fde184c96057fe703731da6979a479f96b27efb8585a88c1c2c0bb8fb9623
+    source_hash: 0f6e6cc3c7f47efd911999af5be94df03c31a616f24d5721b2097a30efd81f37
     status: documented
   - id: maintenance
     name: Upgrades and backups
     sources:
       - deploy/railway/setup.ts
       - deploy/railway/project.ts
-      - src/pr_reviewer/db/__init__.py
+      - src/reviewbyrobot/db/__init__.py
     page: content/docs/operate/updating.md
-    source_hash: 1ae09e60df906624b887a3deb43873a0248cca0ddbeb8c6de7d482d432541fe7
+    source_hash: 03c3e5874617727967c1356e84bfa01375d38649f132c74043d76f4d07797444
     status: documented
   - id: costs
     name: Costs
     sources:
-      - src/pr_reviewer/review.py
-      - src/pr_reviewer/explain.py
+      - src/reviewbyrobot/review.py
+      - src/reviewbyrobot/explain.py
     page: content/docs/operate/costs.md
-    source_hash: 305bb5c9c2f4126da9aa44dbb4dad2593bab3125c4efc7aacad50b218b52d3d8
+    source_hash: 613f7bf984fe8c7a977216f07729cd9cf49cf905d240186d75eb9e8ce174a124
     status: documented
   - id: security
     name: Security
     sources:
-      - src/pr_reviewer/plugin_settings.py
-      - src/pr_reviewer/environment.py
-      - src/pr_reviewer/web/auth.py
-      - src/pr_reviewer/web/agent.py
+      - src/reviewbyrobot/plugin_settings.py
+      - src/reviewbyrobot/environment.py
+      - src/reviewbyrobot/web/auth.py
+      - src/reviewbyrobot/web/agent.py
     page: content/docs/operate/security.md
-    source_hash: 9e67ee758d433ecc1fb175a99ca9c748579fb92dad45049ec9f1f5719c685faf
+    source_hash: 1758611fe8503bb3d07c88d82bf6853b04dc4e4cf80f82d7f6b714a705aadd6f
     status: documented
   - id: troubleshooting
     name: Troubleshooting
     sources:
-      - src/pr_reviewer/review.py
-      - src/pr_reviewer/jobs.py
-      - src/pr_reviewer/environment.py
+      - src/reviewbyrobot/review.py
+      - src/reviewbyrobot/jobs.py
+      - src/reviewbyrobot/environment.py
     page: content/docs/operate/troubleshooting.md
-    source_hash: cc9d3cd1b47241ee04a79d3601286f5bf3c234593af160d361e7b06975988fd8
+    source_hash: dc6021aae7761eb63c8eb98e5442bdb9b59cb8d1a7d259c62bba401295c79f15
     status: documented
   - id: development
     name: Development
     sources:
       - pyproject.toml
-      - plugins/forge-github/src/pr_reviewer_github/setup.py
-      - src/pr_reviewer/__main__.py
+      - plugins/forge-github/src/reviewbyrobot_github/setup.py
+      - src/reviewbyrobot/__main__.py
     page: content/docs/contributing/_index.md
-    source_hash: 80d331da3146c758c24c1cbe1330a87d0473a263ca92377df03809eb0176acc5
+    source_hash: 2806c3259676f794e3503db16db62bae48b969113cc8c9bae645c17ec1be70f9
     status: documented
   - id: plugins
     name: Plugins
     sources:
-      - src/pr_reviewer/plugins/interfaces.py
-      - src/pr_reviewer/plugins/loader.py
-      - src/pr_reviewer/plugins/external.py
+      - src/reviewbyrobot/plugins/interfaces.py
+      - src/reviewbyrobot/plugins/loader.py
+      - src/reviewbyrobot/plugins/external.py
     page: content/docs/contributing/plugins.md
-    source_hash: 83270a1a326571514f3d82e22e0c391ce2da3cf3a0b76d030e4047a8fd81105c
+    source_hash: eab68154fe5485db563cf3f1cc79e70f523dc25f848cba7f9b0811b4a6b378bd
     status: documented
   - id: preview-environments
     name: Preview environments to click around in
@@ -233,4 +233,4 @@ features:
     page: null
     source_hash: null
     status: uncertain
-    notes: Planned in docs/PLAN.md, not built. Not mentioned in the docs.
+    notes: Planned in the design notes, not built. Not mentioned in the docs.

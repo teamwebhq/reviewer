@@ -1,4 +1,4 @@
-// Mirrors pr_reviewer.domain (Python). Keep field names in snake_case: these are the wire format.
+// Mirrors reviewbyrobot.domain (Python). Keep field names in snake_case: these are the wire format.
 
 export interface Sandbox {
   provider: string;

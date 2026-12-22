@@ -4,8 +4,8 @@ from datetime import datetime
 
 import pytest
 
-from pr_reviewer.db.models import SkillRow
-from pr_reviewer.review_settings import (
+from reviewbyrobot.db.models import SkillRow
+from reviewbyrobot.review_settings import (
     BUILT_IN,
     InvalidSettings,
     Kind,

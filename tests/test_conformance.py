@@ -11,9 +11,9 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from pr_reviewer.domain import PullRequest, PullRequestRef, RepoRef
-from pr_reviewer.plugins.external import ExternalSandboxProvider
-from pr_reviewer.plugins.fakes import FakeForge, FakeSandboxProvider
+from reviewbyrobot.domain import PullRequest, PullRequestRef, RepoRef
+from reviewbyrobot.plugins.external import ExternalSandboxProvider
+from reviewbyrobot.plugins.fakes import FakeForge, FakeSandboxProvider
 from tests.conformance.forge import ForgeConformance
 from tests.conformance.sandbox import RES, SandboxConformance, run
 
@@ -46,8 +46,8 @@ class TestRailwayPluginOverJsonRpc(SandboxConformance):
 
 
 @pytest.mark.skipif(
-    "PR_REVIEWER_TEST_RAILWAY_TOKEN" not in os.environ,
-    reason="set PR_REVIEWER_TEST_RAILWAY_TOKEN to a project token to run on real sandboxes",
+    "REVIEWBYROBOT_TEST_RAILWAY_TOKEN" not in os.environ,
+    reason="set REVIEWBYROBOT_TEST_RAILWAY_TOKEN to a project token to run on real sandboxes",
 )
 class TestRailwaySandbox(SandboxConformance):
     """The same suite on real Railway sandboxes. It costs a little and takes minutes."""
@@ -56,7 +56,7 @@ class TestRailwaySandbox(SandboxConformance):
     async def start() -> ExternalSandboxProvider:
         return await ExternalSandboxProvider.start(
             ["node", str(RAILWAY_PLUGIN)],
-            {"token": os.environ["PR_REVIEWER_TEST_RAILWAY_TOKEN"], "idle_minutes": "10"},
+            {"token": os.environ["REVIEWBYROBOT_TEST_RAILWAY_TOKEN"], "idle_minutes": "10"},
         )
 
     @pytest.fixture

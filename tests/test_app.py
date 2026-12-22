@@ -6,10 +6,15 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from pr_reviewer.app import create_app
-from pr_reviewer.config import Settings
-from pr_reviewer.plugins.fakes import FakeAgent, FakeForge, FakeSandboxProvider, MemoryArtifactStore
-from pr_reviewer.plugins.loader import Plugins
+from reviewbyrobot.app import create_app
+from reviewbyrobot.config import Settings
+from reviewbyrobot.plugins.fakes import (
+    FakeAgent,
+    FakeForge,
+    FakeSandboxProvider,
+    MemoryArtifactStore,
+)
+from reviewbyrobot.plugins.loader import Plugins
 
 EVENT = {
     "type": "pull_request_changed",

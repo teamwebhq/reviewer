@@ -32,7 +32,7 @@ export class FakeBackend implements Backend {
   }
 
   async configure(options: Record<string, string>): Promise<void> {
-    this.base = options.root ?? (await mkdtemp(join(tmpdir(), "pr-reviewer-railway-fake-")));
+    this.base = options.root ?? (await mkdtemp(join(tmpdir(), "reviewbyrobot-railway-fake-")));
     await mkdir(join(this.base, "sandboxes"), { recursive: true });
     await mkdir(join(this.base, "snapshots"), { recursive: true });
   }

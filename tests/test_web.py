@@ -7,15 +7,20 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from pr_reviewer.app import create_app
-from pr_reviewer.config import Settings
-from pr_reviewer.db import make_engine, make_sessionmaker
-from pr_reviewer.db.models import FindingRow, ReviewRow, utcnow
-from pr_reviewer.domain import RepoInfo, RepoRef
-from pr_reviewer.environment import Environments
-from pr_reviewer.plugins.fakes import FakeAgent, FakeForge, FakeSandboxProvider, MemoryArtifactStore
-from pr_reviewer.plugins.interfaces import PluginError
-from pr_reviewer.plugins.loader import Plugins
+from reviewbyrobot.app import create_app
+from reviewbyrobot.config import Settings
+from reviewbyrobot.db import make_engine, make_sessionmaker
+from reviewbyrobot.db.models import FindingRow, ReviewRow, utcnow
+from reviewbyrobot.domain import RepoInfo, RepoRef
+from reviewbyrobot.environment import Environments
+from reviewbyrobot.plugins.fakes import (
+    FakeAgent,
+    FakeForge,
+    FakeSandboxProvider,
+    MemoryArtifactStore,
+)
+from reviewbyrobot.plugins.interfaces import PluginError
+from reviewbyrobot.plugins.loader import Plugins
 
 URL = "/repos/acme/app"
 

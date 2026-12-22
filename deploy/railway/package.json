@@ -1,5 +1,5 @@
 {
-  "name": "@pr-reviewer/deploy-railway",
+  "name": "@reviewbyrobot/deploy-railway",
   "private": true,
   "type": "module",
   "license": "MIT",

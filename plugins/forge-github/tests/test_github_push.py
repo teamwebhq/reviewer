@@ -7,11 +7,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from pr_reviewer_github import GitHubForge
-from pr_reviewer_github.git import Identity, _environment
+from reviewbyrobot_github import GitHubForge
+from reviewbyrobot_github.git import Identity, _environment
 
-from pr_reviewer.domain import Merge, Patch, PullRequest
-from pr_reviewer.plugins import HeadMoved, PluginError
+from reviewbyrobot.domain import Merge, Patch, PullRequest
+from reviewbyrobot.plugins import HeadMoved, PluginError
 
 
 def git(cwd: Path, *args: str) -> str:

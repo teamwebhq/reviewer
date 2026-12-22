@@ -208,7 +208,8 @@ const deployments = (install: Install) =>
     ...["-s", "reviewer", "--limit", "20"],
   ]);
 
-const MESSAGE = "PR Reviewer ";
+const MESSAGE = "Review By Robot ";
+const OLD_MESSAGE = "PR Reviewer "; // from before the project was renamed
 
 /** The commit that is running, if this command put it there. */
 export async function runningCommit(install: Install): Promise<{ commit: string | null } | null> {
@@ -216,7 +217,8 @@ export async function runningCommit(install: Install): Promise<{ commit: string 
   const running = (await deployments(install)).find((d) => d.status === "SUCCESS");
   if (!running) return null;
   const message = running.meta?.cliMessage ?? "";
-  return { commit: message.startsWith(MESSAGE) ? message.slice(MESSAGE.length).trim() : null };
+  const ours = [MESSAGE, OLD_MESSAGE].find((start) => message.startsWith(start));
+  return { commit: ours ? message.slice(ours.length).trim() : null };
 }
 
 export async function deploy(install: Install, commit: string): Promise<void> {

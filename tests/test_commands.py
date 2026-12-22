@@ -8,15 +8,15 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from pr_reviewer.app import create_app
-from pr_reviewer.config import Settings
-from pr_reviewer.db.models import ReviewRow
-from pr_reviewer.domain import CommentRef, Permission
-from pr_reviewer.events import CommandIssued
-from pr_reviewer.explain import Exploration
-from pr_reviewer.items import Wanted, parse
-from pr_reviewer.reports import EXPLORATION, WORKING, Reports
-from pr_reviewer.review_settings import ReviewSettings
+from reviewbyrobot.app import create_app
+from reviewbyrobot.config import Settings
+from reviewbyrobot.db.models import ReviewRow
+from reviewbyrobot.domain import CommentRef, Permission
+from reviewbyrobot.events import CommandIssued
+from reviewbyrobot.explain import Exploration
+from reviewbyrobot.items import Wanted, parse
+from reviewbyrobot.reports import EXPLORATION, WORKING, Reports
+from reviewbyrobot.review_settings import ReviewSettings
 from tests.conftest import FINDING, REF, REPO, LocalForge, report_page
 from tests.test_environment import CONFIG, ROUTES, commit
 from tests.test_fixes import App, WorkingAgent, reviewing
@@ -267,14 +267,14 @@ def test_address_for_coding_agents(client, report, forge, monkeypatch) -> None:
     )
     assert client.get(f"{other}/agent/{sealed}.md").status_code == 403
     forge.permissions[(REPO, "ann")] = Permission.NONE
-    monkeypatch.setattr("pr_reviewer.web.readers.PERMISSION_CACHE_S", 0)
+    monkeypatch.setattr("reviewbyrobot.web.readers.PERMISSION_CACHE_S", 0)
     assert client.get(address).status_code == 403
 
 
 def test_details_of_findings_are_for_agents_too() -> None:
-    from pr_reviewer.db.models import FindingRow
-    from pr_reviewer.items import items
-    from pr_reviewer.web.agent import as_markdown
+    from reviewbyrobot.db.models import FindingRow
+    from reviewbyrobot.items import items
+    from reviewbyrobot.web.agent import as_markdown
 
     row = FindingRow(id="1", status="open", **FINDING)
     text = as_markdown(REF, {}, items([row], None, []), [], "https://x")

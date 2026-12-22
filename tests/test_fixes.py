@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import pytest
 
-from pr_reviewer.app import register_handlers
-from pr_reviewer.cleanup import Cleanup
-from pr_reviewer.commands import Commands
-from pr_reviewer.conflicts import Resolver
-from pr_reviewer.domain import (
+from reviewbyrobot.app import register_handlers
+from reviewbyrobot.cleanup import Cleanup
+from reviewbyrobot.commands import Commands
+from reviewbyrobot.conflicts import Resolver
+from reviewbyrobot.domain import (
     AgentResult,
     AgentTask,
     AgentTaskKind,
@@ -17,19 +17,19 @@ from pr_reviewer.domain import (
     ThreadComment,
     ThreadRef,
 )
-from pr_reviewer.environment import Environments
-from pr_reviewer.events import BranchPushed, CommandIssued, PullRequestChanged
-from pr_reviewer.explain import Explainer
-from pr_reviewer.findings import Findings
-from pr_reviewer.fixes import MAX_AUTOMATIC_PER_PR, MAX_ROUNDS, Fixer
-from pr_reviewer.jobs import JobQueue
-from pr_reviewer.onboarding import Onboarding
-from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
-from pr_reviewer.plugins.loader import Plugins
-from pr_reviewer.replies import Replier
-from pr_reviewer.review import Reviewer
-from pr_reviewer.review_settings import Autofix, ReviewSettings, ReviewSettingsStore
-from pr_reviewer.workspace import execute
+from reviewbyrobot.environment import Environments
+from reviewbyrobot.events import BranchPushed, CommandIssued, PullRequestChanged
+from reviewbyrobot.explain import Explainer
+from reviewbyrobot.findings import Findings
+from reviewbyrobot.fixes import MAX_AUTOMATIC_PER_PR, MAX_ROUNDS, Fixer
+from reviewbyrobot.jobs import JobQueue
+from reviewbyrobot.onboarding import Onboarding
+from reviewbyrobot.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
+from reviewbyrobot.plugins.loader import Plugins
+from reviewbyrobot.replies import Replier
+from reviewbyrobot.review import Reviewer
+from reviewbyrobot.review_settings import Autofix, ReviewSettings, ReviewSettingsStore
+from reviewbyrobot.workspace import execute
 from tests.conftest import FINDING, REF, REPO, LocalForge, WatchingAgent, git, is_later_look
 
 
@@ -130,7 +130,7 @@ class App:
 
 @pytest.fixture
 def app(sessions, plugins: Plugins, forge: LocalForge, monkeypatch: pytest.MonkeyPatch) -> App:
-    monkeypatch.setattr("pr_reviewer.app.CONFLICT_DELAY_S", 0)
+    monkeypatch.setattr("reviewbyrobot.app.CONFLICT_DELAY_S", 0)
     forge.permissions[(REPO, "alice")] = Permission.WRITE
     return App(sessions, plugins)
 

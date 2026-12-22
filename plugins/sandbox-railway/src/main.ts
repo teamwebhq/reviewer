@@ -1,4 +1,4 @@
-// JSON-RPC 2.0 over stdio (newline-delimited). See src/pr_reviewer/plugins/external.py for
+// JSON-RPC 2.0 over stdio (newline-delimited). See src/reviewbyrobot/plugins/external.py for
 // the protocol. stdout carries protocol messages only; logs go to stderr.
 
 import { createInterface } from "node:readline";
@@ -19,7 +19,7 @@ interface Request {
 
 function pickBackend(): Backend {
   const arg = process.argv.find((a) => a.startsWith("--backend="))?.split("=")[1];
-  const choice = arg ?? process.env.PR_REVIEWER_RAILWAY_BACKEND ?? "railway";
+  const choice = arg ?? process.env.REVIEWBYROBOT_RAILWAY_BACKEND ?? "railway";
   if (choice === "fake") return new FakeBackend();
   if (choice === "railway") return new RailwayBackend();
   throw new Error(`unknown backend ${choice}`);

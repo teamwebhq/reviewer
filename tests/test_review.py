@@ -2,26 +2,26 @@ from __future__ import annotations
 
 import pytest
 
-from pr_reviewer.app import register_handlers
-from pr_reviewer.cleanup import Cleanup
-from pr_reviewer.commands import Commands
-from pr_reviewer.conflicts import Resolver
-from pr_reviewer.domain import (
+from reviewbyrobot.app import register_handlers
+from reviewbyrobot.cleanup import Cleanup
+from reviewbyrobot.commands import Commands
+from reviewbyrobot.conflicts import Resolver
+from reviewbyrobot.domain import (
     CheckState,
     Permission,
     Skill,
 )
-from pr_reviewer.environment import Environments
-from pr_reviewer.events import CommandIssued, PullRequestChanged
-from pr_reviewer.explain import Explainer
-from pr_reviewer.findings import Findings
-from pr_reviewer.fixes import Fixer
-from pr_reviewer.jobs import JobQueue
-from pr_reviewer.onboarding import Onboarding
-from pr_reviewer.plugins.loader import Plugins
-from pr_reviewer.replies import Replier
-from pr_reviewer.review import MAX_LOOKS, Reviewer, ReviewFailed
-from pr_reviewer.review_settings import (
+from reviewbyrobot.environment import Environments
+from reviewbyrobot.events import CommandIssued, PullRequestChanged
+from reviewbyrobot.explain import Explainer
+from reviewbyrobot.findings import Findings
+from reviewbyrobot.fixes import Fixer
+from reviewbyrobot.jobs import JobQueue
+from reviewbyrobot.onboarding import Onboarding
+from reviewbyrobot.plugins.loader import Plugins
+from reviewbyrobot.replies import Replier
+from reviewbyrobot.review import MAX_LOOKS, Reviewer, ReviewFailed
+from reviewbyrobot.review_settings import (
     DEFAULTS,
     Kind,
     Pickiness,

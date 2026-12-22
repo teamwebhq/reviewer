@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import pytest
 
-import pr_reviewer.onboarding as onboarding
-from pr_reviewer.domain import AgentResult, Permission
-from pr_reviewer.environment import Environments
-from pr_reviewer.onboarding import TRIES, Onboarding
-from pr_reviewer.repo_config import parse
-from pr_reviewer.screenshots import Shot
-from pr_reviewer.workspace import execute
+import reviewbyrobot.onboarding as onboarding
+from reviewbyrobot.domain import AgentResult, Permission
+from reviewbyrobot.environment import Environments
+from reviewbyrobot.onboarding import TRIES, Onboarding
+from reviewbyrobot.repo_config import parse
+from reviewbyrobot.screenshots import Shot
+from reviewbyrobot.workspace import execute
 from tests.conftest import REF, REPO, LocalForge
 from tests.test_environment import commit
 from tests.test_fixes import App, WorkingAgent

@@ -6,10 +6,10 @@ import json
 from typing import Any
 
 import pytest
-from pr_reviewer_github import GitHubForge
+from reviewbyrobot_github import GitHubForge
 
-from pr_reviewer.events import BranchPushed, CommandIssued, CommentReplied, PullRequestChanged
-from pr_reviewer.plugins import WebhookRejected
+from reviewbyrobot.events import BranchPushed, CommandIssued, CommentReplied, PullRequestChanged
+from reviewbyrobot.plugins import WebhookRejected
 
 ALICE = {"login": "alice", "type": "User"}
 SELF = {"login": "test-reviewer[bot]", "type": "Bot"}

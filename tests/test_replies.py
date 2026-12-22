@@ -4,8 +4,8 @@ from typing import Any
 
 import pytest
 
-from pr_reviewer.db.models import FindingRow
-from pr_reviewer.domain import (
+from reviewbyrobot.db.models import FindingRow
+from reviewbyrobot.domain import (
     AgentResult,
     AgentTask,
     CheckState,
@@ -17,13 +17,13 @@ from pr_reviewer.domain import (
     ThreadComment,
     ThreadRef,
 )
-from pr_reviewer.events import CommentReplied
-from pr_reviewer.findings import Findings
-from pr_reviewer.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
-from pr_reviewer.plugins.loader import Plugins
-from pr_reviewer.replies import Replier
-from pr_reviewer.review import Reviewer
-from pr_reviewer.workspace import execute
+from reviewbyrobot.events import CommentReplied
+from reviewbyrobot.findings import Findings
+from reviewbyrobot.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
+from reviewbyrobot.plugins.loader import Plugins
+from reviewbyrobot.replies import Replier
+from reviewbyrobot.review import Reviewer
+from reviewbyrobot.workspace import execute
 from tests.conftest import REF, REPO, LocalForge, WatchingAgent, git
 
 

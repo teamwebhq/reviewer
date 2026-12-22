@@ -23,4 +23,4 @@ COPY --from=railway-plugin /plugin/dist plugins/sandbox-railway/dist
 COPY --from=railway-plugin /plugin/node_modules plugins/sandbox-railway/node_modules
 ENV PATH="/app/.venv/bin:$PATH" DATABASE_PATH=/data/reviewer.db
 EXPOSE 8000
-CMD ["pr-reviewer"]
+CMD ["reviewbyrobot"]

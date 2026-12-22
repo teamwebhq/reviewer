@@ -4,7 +4,7 @@ description: Run the reviewer on your computer, run its tests, and find your way
 weight: 7
 ---
 
-PR Reviewer is open source under the MIT license, on [GitHub](https://github.com/teamwebhq/reviewer). The [design plan](https://github.com/teamwebhq/reviewer/blob/main/docs/PLAN.md) has the reasoning behind the architecture.
+Review By Robot is open source under the MIT license, on [GitHub](https://github.com/teamwebhq/reviewer).
 
 ## Set up
 
@@ -22,7 +22,7 @@ uv run pytest
 
 ```sh
 export ENCRYPTION_KEY=$(openssl rand -hex 32)   # keep it, or saved settings can't be read
-FORGE=github SANDBOX=railway AGENT=claude uv run pr-reviewer
+FORGE=github SANDBOX=railway AGENT=claude uv run reviewbyrobot
 ```
 
 Open the sign-in link from the log, and connect your accounts.
@@ -56,7 +56,7 @@ Start the reviewer with that address **before** you create the App, and it gets 
 
 ```sh
 export PUBLIC_URL=https://laptop.example.ts.net
-FORGE=github SANDBOX=railway AGENT=claude uv run pr-reviewer
+FORGE=github SANDBOX=railway AGENT=claude uv run reviewbyrobot
 ```
 
 Everything else that needs a public address works then too: pictures in comments, and signing in to read a report. If the address changes, [update the App on GitHub](../reference/github-app/#if-you-change-the-address).
@@ -70,7 +70,7 @@ Use a separate App for this, and install it on a repository for testing. The tun
 With everything connected, and the same variables set:
 
 ```sh
-uv run pr-reviewer review owner/name#123
+uv run reviewbyrobot review owner/name#123
 ```
 
 This posts a real review. It works without webhooks, and in repositories that are switched off.
@@ -78,7 +78,7 @@ This posts a real review. It works without webhooks, and in repositories that ar
 ## Where things are
 
 {{< filetree/container >}}
-  {{< filetree/folder name="src/pr_reviewer" >}}
+  {{< filetree/folder name="src/reviewbyrobot" >}}
     {{< filetree/file name="review.py, replies.py, fixes.py, conflicts.py" >}}
     {{< filetree/file name="environment.py, app_check.py, explain.py" >}}
     {{< filetree/file name="reports.py, projections.py" >}}
@@ -103,7 +103,7 @@ This posts a real review. It works without webhooks, and in repositories that ar
 Most tests need no accounts. These use a GitHub App you connected, on a repository you can throw away:
 
 ```sh
-PR_REVIEWER_TEST_GITHUB_REPO=owner/name uv run pytest plugins/forge-github
+REVIEWBYROBOT_TEST_GITHUB_REPO=owner/name uv run pytest plugins/forge-github
 ```
 
 ## These docs

@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from pr_reviewer.db import make_engine, make_sessionmaker, run_migrations
-from pr_reviewer.db.models import Job
-from pr_reviewer.jobs import JobQueue
+from reviewbyrobot.db import make_engine, make_sessionmaker, run_migrations
+from reviewbyrobot.db.models import Job
+from reviewbyrobot.jobs import JobQueue
 
 
 @pytest.fixture

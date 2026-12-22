@@ -1,6 +1,6 @@
 # HUGO_BASEURL overrides this, for example for a copy of the site somewhere else.
 baseURL: "https://pr-reviewer-docs.up.railway.app/"
-title: PR Reviewer
+title: Review By Robot
 locale: en-us
 enableGitInfo: false
 enableRobotsTXT: true

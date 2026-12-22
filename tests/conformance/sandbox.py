@@ -4,8 +4,8 @@ from uuid import uuid4
 
 import pytest
 
-from pr_reviewer.domain import ExecResult, Resources, Sandbox
-from pr_reviewer.plugins import Capability, PluginError, SandboxProvider
+from reviewbyrobot.domain import ExecResult, Resources, Sandbox
+from reviewbyrobot.plugins import Capability, PluginError, SandboxProvider
 
 RES = Resources(cpu=1, memory_gb=1)
 

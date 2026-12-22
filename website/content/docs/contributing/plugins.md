@@ -17,14 +17,14 @@ Choose one of each with `FORGE`, `SANDBOX`, `AGENT` and `STORE`.
 
 ## In Python
 
-Implement the interface from [`plugins/interfaces.py`](https://github.com/teamwebhq/reviewer/blob/main/src/pr_reviewer/plugins/interfaces.py), and register the class as an entry point of your package:
+Implement the interface from [`plugins/interfaces.py`](https://github.com/teamwebhq/reviewer/blob/main/src/reviewbyrobot/plugins/interfaces.py), and register the class as an entry point of your package:
 
 ```toml {filename="pyproject.toml"}
-[project.entry-points."pr_reviewer.forges"]
+[project.entry-points."reviewbyrobot.forges"]
 gitea = "my_package:GiteaForge"
 ```
 
-The groups are `pr_reviewer.forges`, `pr_reviewer.sandboxes`, `pr_reviewer.agents` and `pr_reviewer.stores`. Install the package next to the reviewer, and set `FORGE=gitea`.
+The groups are `reviewbyrobot.forges`, `reviewbyrobot.sandboxes`, `reviewbyrobot.agents` and `reviewbyrobot.stores`. Install the package next to the reviewer, and set `FORGE=gitea`.
 
 ## In another language
 
@@ -34,7 +34,7 @@ A sandbox plugin can also be a program of its own, which speaks JSON-RPC on its 
 SANDBOX="exec:node /plugins/my-sandbox/main.js"
 ```
 
-[`plugins/external.py`](https://github.com/teamwebhq/reviewer/blob/main/src/pr_reviewer/plugins/external.py) describes the protocol. The Railway plugin works this way, in TypeScript.
+[`plugins/external.py`](https://github.com/teamwebhq/reviewer/blob/main/src/reviewbyrobot/plugins/external.py) describes the protocol. The Railway plugin works this way, in TypeScript.
 
 ## A form for its settings
 

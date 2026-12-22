@@ -16,6 +16,10 @@ The reviewer works as a GitHub App of your own. You don't have to fill in permis
 
 {{% steps %}}
 
+### Name your robot
+
+Its comments and commits come from this name. App names are unique across GitHub, so the form suggests some that are unlikely to be taken, such as `K7-X4 Inspector` or `Rusty QV-38`. **Show others** has more, or write your own.
+
 ### Say who will own it
 
 Enter the name of the **organization** that owns your repositories. For repositories on your personal account, leave it empty. The App is private, so it can only be installed on the account that owns it.
@@ -24,17 +28,25 @@ Press **Continue**, and again on the next page to go to GitHub.
 
 ### Create it on GitHub
 
-GitHub asks for a name. App names are unique across GitHub, so add your own, such as `acme-reviewer`. Comments will come from that name. Press **Create GitHub App**, and you are sent back to the reviewer.
+The name is filled in. If someone has it already, GitHub says so, and you can change it there. Press **Create GitHub App**, and you are sent back to the reviewer.
 
 ### Install it
 
 Follow **Next step** to GitHub, and choose the repositories it may use. You can choose all of them: the reviewer leaves each alone until you switch it on.
 
+### Give it a face
+
+This is optional. Pick one of the twelve robots to download its picture. Then follow the link to the App's settings, and upload it under **Display information**. GitHub has no way for the reviewer to do this for you.
+
+{{< pic name="faces" alt="Twelve pictures of robots to choose from, from a wind-up tin toy to a pixel drawing" >}}
+
 {{% /steps %}}
 
 Connections now shows the App's name:
 
-{{< pic name="connected" alt="The Connections page showing that the GitHub App acme-reviewer is connected" >}}
+{{< pic name="connected" alt="The Connections page showing that the GitHub App k7-x4-inspector is connected" >}}
+
+Under **Picture**, you can give it another face at any time.
 
 [GitHub permissions](../../reference/github-app/) lists what the App may do, and why.
 

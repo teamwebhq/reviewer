@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pytest
 from fake_github import FakeGitHub
-from pr_reviewer_github import GitHubForge
-from pr_reviewer_github.diff import commentable_lines
+from reviewbyrobot_github import GitHubForge
+from reviewbyrobot_github.diff import commentable_lines
 
-from pr_reviewer.domain import (
+from reviewbyrobot.domain import (
     CheckState,
     CheckStatus,
     Finding,
@@ -16,8 +16,8 @@ from pr_reviewer.domain import (
     RepoRef,
     ThreadRef,
 )
-from pr_reviewer.plugins import PluginError, UnsupportedOperation
-from pr_reviewer.plugins.loader import load
+from reviewbyrobot.plugins import PluginError, UnsupportedOperation
+from reviewbyrobot.plugins.loader import load
 from tests.conformance.forge import ForgeConformance
 
 REPO = RepoRef(forge="github", owner="acme", name="app")
@@ -112,6 +112,18 @@ async def test_long_bodies_keep_their_marker(
     long = finding("long", "app.py", 2).model_copy(update={"body": "x" * 100_000})
     assert set(await forge.post_review(pull_request, "s", [long])) == {"long"}
     assert len(github.review_comments[0]["body"]) < 65_535
+
+
+async def test_knows_comments_from_before_the_rename(
+    forge: GitHubForge, github: FakeGitHub, pull_request: PullRequest
+) -> None:
+    first = await forge.comment(pull_request.ref, "one", sticky_key="preview")
+    [comment] = github.issue_comments
+    comment["body"] = comment["body"].replace("reviewbyrobot", "pr-reviewer")
+    assert await forge.comment(pull_request.ref, "two", sticky_key="preview") == first
+    assert [c["body"] for c in github.issue_comments] == [
+        "<!-- reviewbyrobot:sticky=preview -->\ntwo"
+    ]
 
 
 async def test_sticky_comment_ignores_someone_elses_marker(

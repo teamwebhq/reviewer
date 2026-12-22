@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote
 
 import httpx
-from pr_reviewer_github.diff import commentable_lines
+from reviewbyrobot_github.diff import commentable_lines
 
 PATCH = "@@ -1,3 +1,4 @@\n one\n-two\n+TWO\n+two and a half\n three\n@@ -20,2 +21,2 @@\n x\n+y"
 BOT = {"login": "test-reviewer[bot]", "id": 99, "type": "Bot"}

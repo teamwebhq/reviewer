@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}: done{% endblock %}
+{% block tab %}Connections{% endblock %}
+{% block main %}
+<h1>{{ title }}: done</h1>
+<p>{{ result.message }}</p>
+{% if result.next_url %}<div class="actions"><a class="button" href="{{ result.next_url }}"{% if result.logo_url %} target="_blank" rel="noreferrer"{% endif %}>Next step</a></div>{% endif %}
+{% if result.logo_url %}
+<h2>Give it a face</h2>
+{% with logo_url = result.logo_url %}{% include "_faces.html" %}{% endwith %}
+{% endif %}
+<p>After that, <a href="/">choose which repositories to review</a>.</p>
+{% endblock %}

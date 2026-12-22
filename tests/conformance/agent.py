@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from pr_reviewer.domain import AgentTask, AgentTaskKind, Sandbox
-from pr_reviewer.plugins import Agent, SandboxProvider
+from reviewbyrobot.domain import AgentTask, AgentTaskKind, Sandbox
+from reviewbyrobot.plugins import Agent, SandboxProvider
 
 ANSWER: dict[str, Any] = {
     "type": "object",

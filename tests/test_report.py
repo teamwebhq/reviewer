@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import pytest
 
-import pr_reviewer.app_check as app_check
-import pr_reviewer.explain as explain
-from pr_reviewer.app_check import AppCheck
-from pr_reviewer.domain import AgentResult, AgentUsage
-from pr_reviewer.explain import numbered, parse_diff
-from pr_reviewer.projections import compare, compose_services, dependencies, flask_routes
-from pr_reviewer.reports import Reports
-from pr_reviewer.screenshots import Shot
+import reviewbyrobot.app_check as app_check
+import reviewbyrobot.explain as explain
+from reviewbyrobot.app_check import AppCheck
+from reviewbyrobot.domain import AgentResult, AgentUsage
+from reviewbyrobot.explain import numbered, parse_diff
+from reviewbyrobot.projections import compare, compose_services, dependencies, flask_routes
+from reviewbyrobot.reports import Reports
+from reviewbyrobot.screenshots import Shot
 from tests.conftest import REF, LocalForge, report_page
 from tests.test_environment import CONFIG, ROUTES, commit
 from tests.test_fixes import App, WorkingAgent
@@ -41,7 +41,7 @@ def browser(monkeypatch: pytest.MonkeyPatch) -> None:
         await space.write_file(f"{pictures}/a.png", b"picture")
 
     monkeypatch.setattr(app_check, "take", take)
-    monkeypatch.setattr("pr_reviewer.environment.install_browser", nothing)
+    monkeypatch.setattr("reviewbyrobot.environment.install_browser", nothing)
     monkeypatch.setattr(explain, "prepare_browser", prepare)
 
 
@@ -107,7 +107,7 @@ async def test_second_attempt(app: App, agent: WorkingAgent, monkeypatch) -> Non
 
 
 async def test_link_is_posted_and_stays(app: App, plugins, forge: LocalForge) -> None:
-    from pr_reviewer.environment import Environments
+    from reviewbyrobot.environment import Environments
 
     check = AppCheck(app.sessions, plugins, "https://reviewer.example")
     pr = forge.pull_requests[REF]

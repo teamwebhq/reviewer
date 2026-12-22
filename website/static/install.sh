@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs PR Reviewer on Railway, or upgrades it:
+# Installs Review By Robot on Railway, or upgrades it:
 #
 #   curl -fsSL https://pr-reviewer-docs.up.railway.app/install.sh | sh
 #
@@ -20,11 +20,11 @@ main() {
   node -e 'const [a, b] = process.versions.node.split("."); process.exit(a > 22 || (a == 22 && b >= 18) ? 0 : 1)' ||
     stop "This needs Node.js 22.18 or newer, and you have $(node --version). $(where node)"
 
-  dir=$(mktemp -d "${TMPDIR:-/tmp}/pr-reviewer.XXXXXX")
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/reviewbyrobot.XXXXXX")
   trap 'rm -rf "$dir"' EXIT
   trap 'exit 130' INT TERM
 
-  echo "Getting PR Reviewer…"
+  echo "Getting Review By Robot…"
   # Ask for the commit first, so that the reviewer knows which version it is.
   commit=$(curl -fsSL -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/$ref") ||
     stop "GitHub didn't answer, or there is no version called $ref. Try again in a while."
