@@ -110,7 +110,7 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 @media (max-width: 48rem) { .agent { text-align: left; } .box > div:first-child { flex-wrap: wrap; gap: .5rem; } .box p { flex-basis: 100%; } }
 @media (max-width: 60rem) { .step { grid-template-columns: minmax(0, 1fr); } .step > :first-child { position: static; } }
 @media (max-width: 48rem) { .where { order: 3; width: 100%; } .slim .brand { width: auto; } .finding > summary { flex-wrap: wrap; } .finding > div { padding-left: 1.1rem; } }
-@media (max-width: 34rem) { .log li { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+@media (max-width: 34rem) { .agent, .agent button { width: 100%; } .agent button { min-height: 2.75rem; font-size: 1rem; } .agent small { max-width: none; } .ask input, .ask button, .again input, .again button { flex: 1 0 100%; } .ask strong { flex: 1; } .ask .plain { flex: none; order: -1; min-height: 0; padding: 0; } .ask strong { order: -2; } .log li { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 </style>
 {% set tried = steps %}
 {% set troubles = tried | map(attribute=0) | selectattr("result", "equalto", "problem") | list | length %}
