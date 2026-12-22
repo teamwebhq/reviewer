@@ -164,6 +164,10 @@ class GitHubForge:
     def sign_in_label(self) -> str:
         return "GitHub" if self._client and self._client_id and self._client_secret else ""
 
+    @property
+    def sign_in_icon(self) -> str:
+        return oauth.LOGO
+
     def sign_in_url(
         self, *, callback_url: str, state: str, code_challenge: str, choose_account: bool
     ) -> str:

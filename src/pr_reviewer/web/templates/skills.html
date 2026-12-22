@@ -2,9 +2,11 @@
 {% block title %}Skills{% endblock %}
 {% block tab %}Skills{% endblock %}
 {% block main %}
+<div class="head"><div>
 <h1>Skills</h1>
 <p class="muted">A skill is a longer set of instructions that the reviewer loads when a change calls for
 it, such as how you write migrations. Each repository can switch skills on or off.</p>
+</div><a class="button" href="/skills/new">Write a skill</a></div>
 {% if error %}<p class="note bad" role="alert">{{ error }} Nothing was saved.</p>
 {% elif uploaded %}<p class="note" role="status">Uploaded {{ uploaded | join(", ") }}.</p>{% endif %}
 {% if skills %}
@@ -14,22 +16,20 @@ it, such as how you write migrations. Each repository can switch skills on or of
 <small>{{ "On by default" if skill.on_by_default else "Off by default" }}{% if skill.files %} · {{ skill.files | length + 1 }} files{% endif %}</small></li>
 {% endfor %}
 </ul>
+{% else %}
+<div class="card"><h3>No skills yet</h3>
+<p class="muted">Write one for a rule that takes more than a sentence, for example what a safe database
+migration looks like here. Shorter rules fit better under <a href="/defaults#instructions">Instructions</a>.</p></div>
 {% endif %}
-<div class="columns">
-<div class="card">
-<h3>Upload</h3>
-<p class="muted">A zip with a <code>SKILL.md</code> and the files that belong to it, or a zip of several such
-folders. A skill you already have is replaced.</p>
+<section class="pair" style="margin-top: 1.5rem">
+<div><h2>Upload</h2><p class="muted">A skill with the same name is replaced.</p></div>
+<div>
 <form method="post" action="/skills/upload" enctype="multipart/form-data">
 <label class="field"><span>Zip or SKILL.md</span>
-<input type="file" name="file" accept=".zip,.skill,.md,application/zip" required></label>
+<input type="file" name="file" accept=".zip,.skill,.md,application/zip" required>
+<small>A zip with a <code>SKILL.md</code> and the files that belong to it, or with several such folders.</small></label>
 <button>Upload</button>
 </form>
 </div>
-<div class="card">
-<h3>Write one here</h3>
-<p class="muted">For instructions that fit in a single text.</p>
-<div class="actions"><a class="button" href="/skills/new">Write a skill</a></div>
-</div>
-</div>
+</section>
 {% endblock %}

@@ -8,15 +8,27 @@
 {% if field.help_url %}<a href="{{ field.help_url }}" rel="noreferrer" target="_blank">Where?</a>{% endif %}</small>{% endif %}</label>
 {% endmacro %}
 {% block main %}
+<div class="head"><div>
 <h1>Connections</h1>
 <p class="muted">The accounts and services that the reviewer works with.</p>
+</div></div>
+{% set about = {
+  "forge": ("Pull requests", "Where they come from, and where comments and fixes go."),
+  "sandbox": ("Sandboxes", "Where the code is checked out, run and tested."),
+  "agent": ("Agent", "The model that reviews, answers and writes fixes."),
+  "store": ("Pictures", "Where screenshots are kept."),
+} %}
 {% for kind, plugin, steps in sections %}
-<h2>{{ kind | title }}: {{ plugin }}</h2>
+<section class="pair">
+<div><h2>{{ about[kind][0] }}</h2><p class="muted">{{ about[kind][1] }}</p>
+<p class="muted">Plugin: <code>{{ plugin }}</code></p></div>
+<div>
 {% for view in steps %}
 {% set step, action = view.step, "/setup/" ~ kind ~ "/" ~ view.step.id %}
 {% if not view.done %}
 <div class="card">
-<h3>{{ step.title }}</h3>
+{% if view.fields | length != 1 or view.fields[0].field.label != step.title %}<h3>{{ step.title }}</h3>{% endif %}
+
 <form method="post" action="{{ action }}">
 {% for item in view.fields %}{{ input(item.field) }}{% endfor %}
 <button>{{ "Continue" if step.redirect_flow else "Save" }}</button>
@@ -56,5 +68,7 @@
 {% else %}
 <p class="muted">Nothing to set up.</p>
 {% endfor %}
+</div>
+</section>
 {% endfor %}
 {% endblock %}

@@ -239,6 +239,7 @@ class FakeForge:
         self._ids = itertools.count(1)
         self._sticky: dict[tuple[PullRequestRef, str], CommentRef] = {}
         self.sign_in_label = ""  # tests switch it on
+        self.sign_in_icon = ""
 
     def setup_steps(self) -> list[SetupStep]:
         return [

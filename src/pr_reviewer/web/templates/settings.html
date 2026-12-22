@@ -3,17 +3,21 @@
 {% block tab %}{{ "Repositories" if is_repo else "Defaults" }}{% endblock %}
 {% macro kind_names(kinds) %}{% for k in kinds %}{{ all_kinds[k].label if loop.first else all_kinds[k].label | lower }}{{ ", " if not loop.last }}{% else %}Only your instructions{% endfor %}{% endmacro %}
 {% block main %}
+<div class="head"><div>
+{% if is_repo %}<a class="crumb" href="/">Repositories</a>{% endif %}
 <h1>{{ title }}</h1>
 <p class="muted">{% if is_repo %}What you don't change here follows the <a href="/defaults">defaults</a>.
 {% else %}These apply to every repository that doesn't have its own.{% endif %}</p>
+</div>
+{% if is_repo %}
+<div class="master"><span id="reviewing">{{ "Reviewing pull requests" if own.enabled else "Not reviewed" }}</span>
+<button class="switch" role="switch" form="repo-action" name="switch" value="{{ 'off' if own.enabled else 'on' }}" aria-checked="{{ 'true' if own.enabled else 'false' }}" aria-label="Review pull requests in this repository"></button></div>
+{% endif %}
+</div>
 {% if error %}<p class="note bad" role="alert">{{ error }} Nothing was saved.</p>
 {% elif saved %}<p class="note" role="status">Saved. This applies from the next review.</p>{% endif %}
 <form method="post" action="{{ action }}" id="settings">
-{% if is_repo %}
-<label class="master"><input type="checkbox" class="switch" name="enabled"{% if own.enabled %} checked{% endif %}>
-<span>Review pull requests in this repository</span></label>
-{% endif %}
-
+{% if is_repo and own.enabled %}<input type="hidden" name="enabled" value="on">{% endif %}
 <div class="split">
 <nav class="sections" aria-label="Settings">
 <a href="#review">Review</a>
@@ -31,6 +35,7 @@
 
 <section id="review" class="columns">
 <fieldset><legend>How picky</legend>
+<div class="options">
 {% if is_repo %}
 <label class="choice"><input type="radio" name="pickiness" value=""{% if not own.pickiness %} checked{% endif %}>
 <span>Follow the defaults<small>Now: {{ all_pickiness[defaults.pickiness or "balanced"].label }}</small></span></label>
@@ -39,9 +44,11 @@
 <label class="choice"><input type="radio" name="pickiness" value="{{ key }}"{% if own.pickiness == key %} checked{% endif %}>
 <span>{{ level.label }}<small>{{ level.description }}</small></span></label>
 {% endfor %}
+</div>
 </fieldset>
 
 <fieldset><legend>What to look for</legend>
+<div class="options">
 {% if is_repo %}
 <label class="choice"><input type="radio" name="own_kinds" value=""{% if own.kinds is none %} checked{% endif %}>
 <span>Follow the defaults<small>Now: {{ kind_names(defaults.kinds or []) }}</small></span></label>
@@ -55,12 +62,14 @@
 <span>{{ kind.label }}<small>{{ kind.looks_for[0] | upper }}{{ kind.looks_for[1:] }}</small></span></label>
 {% endfor %}
 </div>
+</div>
 </fieldset>
 </section>
 
 <section id="changes" class="columns">
 <fieldset><legend>Fix without being asked</legend>
 <p class="muted">One commit per finding, pushed to the pull request's branch.</p>
+<div class="options">
 {% if is_repo %}
 <label class="choice"><input type="radio" name="autofix" value=""{% if not own.autofix %} checked{% endif %}>
 <span>Follow the defaults<small>Now: {{ all_autofix[defaults.autofix or "off"].label }}</small></span></label>
@@ -69,11 +78,13 @@
 <label class="choice"><input type="radio" name="autofix" value="{{ key }}"{% if (own.autofix or ("" if is_repo else "off")) == key %} checked{% endif %}>
 <span>{{ level.label }}<small>{{ level.description }}</small></span></label>
 {% endfor %}
+</div>
 </fieldset>
 
 <fieldset><legend>Resolve merge conflicts</legend>
 <p class="muted">Merges the base branch into the pull request's branch when the two conflict. If it isn't
 sure how, it comments instead.</p>
+<div class="options">
 {% if is_repo %}
 <label class="choice"><input type="radio" name="resolve_conflicts" value=""{% if own.resolve_conflicts is none %} checked{% endif %}>
 <span>Follow the defaults<small>Now: {{ "On" if defaults.resolve_conflicts else "Off" }}</small></span></label>
@@ -81,6 +92,7 @@ sure how, it comments instead.</p>
 <label class="choice"><input type="radio" name="resolve_conflicts" value="on"{% if own.resolve_conflicts %} checked{% endif %}><span>On</span></label>
 <label class="choice"><input type="radio" name="resolve_conflicts" value="off"{% if own.resolve_conflicts is false or (not is_repo and not own.resolve_conflicts) %} checked{% endif %}>
 <span>Off<small>Only when someone asks for it</small></span></label>
+</div>
 </fieldset>
 <p class="muted wide">People who can push may always ask, whatever you choose here: with
 <code>/reviewer fix</code> or <code>/reviewer resolve</code> on the pull request, or in a reply.</p>
@@ -89,22 +101,26 @@ sure how, it comments instead.</p>
 <section id="report" class="columns">
 <fieldset><legend>Explain the change</legend>
 <p class="muted">A guided tour of the change for the person who reviews it, step by step and next to the code.</p>
+<div class="options">
 {% if is_repo %}
 <label class="choice"><input type="radio" name="explain" value=""{% if own.explain is none %} checked{% endif %}>
 <span>Follow the defaults<small>Now: {{ "Off" if defaults.explain is false else "On" }}</small></span></label>
 {% endif %}
 <label class="choice"><input type="radio" name="explain" value="on"{% if own.explain or (not is_repo and own.explain is none) %} checked{% endif %}><span>On</span></label>
 <label class="choice"><input type="radio" name="explain" value="off"{% if own.explain is false %} checked{% endif %}><span>Off</span></label>
+</div>
 </fieldset>
 
 <fieldset><legend>Try out the app</legend>
 <p class="muted">Uses the running app in a browser like a user would, and suggests improvements to the interface. Needs a <code>.reviewer.yml</code> with a preview port.</p>
+<div class="options">
 {% if is_repo %}
 <label class="choice"><input type="radio" name="explore" value=""{% if own.explore is none %} checked{% endif %}>
 <span>Follow the defaults<small>Now: {{ "Off" if defaults.explore is false else "On" }}</small></span></label>
 {% endif %}
 <label class="choice"><input type="radio" name="explore" value="on"{% if own.explore or (not is_repo and own.explore is none) %} checked{% endif %}><span>On</span></label>
 <label class="choice"><input type="radio" name="explore" value="off"{% if own.explore is false %} checked{% endif %}><span>Off</span></label>
+</div>
 </fieldset>
 <p class="muted wide">Both go on the report that every reviewed pull request links to, not in comments.
 Each is an extra agent run per review.</p>
@@ -177,10 +193,10 @@ the agent can read them, and so can the code of a pull request.</p>
 {% endfor %}
 </ul>
 {% endif %}
-<label for="new-variables">Add or replace</label>
+<label class="field" for="new-variables"><span>Add or replace</span></label>
 <textarea id="new-variables" form="repo-action" name="variables" rows="6" spellcheck="false" autocomplete="off" placeholder="STRIPE_KEY=sk_test_…"></textarea>
 <p class="muted">One <code>NAME=value</code> per line. You can paste a whole <code>.env</code> file. Values aren't shown again.</p>
-<button class="change" form="repo-action" name="add_variables" value="1">Save variables</button>
+<div class="actions"><button form="repo-action" name="add_variables" value="1">Save variables</button></div>
 </section>
 
 <section id="learned">
@@ -204,7 +220,7 @@ into account{% if learned | length >= 30 %}. These are the latest 30, which is a
 </div>
 </div>
 </form>
-{% if is_repo %}<form method="post" action="{{ action }}" id="repo-action"></form>{% endif %}
+{% if is_repo %}<form method="post" action="{{ action }}" id="repo-action"><input type="hidden" name="stay" value="1"></form>{% endif %}
 <script>
 // Shows one section at a time. Without scripts they are all there, below each other.
 const links = [...document.querySelectorAll(".sections a")];
@@ -215,6 +231,8 @@ function show() {
     a.toggleAttribute("aria-current", a === current);
     document.querySelector(a.hash).hidden = a !== current;
   }
+  const bar = current.parentElement;  // on phones it scrolls sideways
+  bar.scrollLeft = current.offsetLeft - bar.offsetLeft - 16;
   form.querySelector(".save").hidden = ["#learned", "#app", "#variables"].includes(current.hash);
   for (const f of [form, document.getElementById("repo-action")])  // come back to it after saving
     f?.setAttribute("action", {{ action | tojson }} + current.hash);

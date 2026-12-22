@@ -124,6 +124,13 @@ def test_needs_a_sign_in(settings: Settings, plugins: Plugins, path: str) -> Non
         assert client.post("/login", data={"token": "open-sesame"}).status_code == 200
 
 
+def test_switch_on_its_own_page(client: TestClient) -> None:
+    for state, checked in (("on", "true"), ("off", "false")):
+        response = client.post(URL, data={"switch": state, "stay": "1"}, follow_redirects=False)
+        assert response.status_code == 303 and response.headers["location"] == URL
+        assert f'aria-checked="{checked}"' in client.get(URL).text
+
+
 def test_a_session_outlives_a_restart_but_not_a_new_token(
     client: TestClient, settings: Settings, plugins: Plugins
 ) -> None:

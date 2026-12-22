@@ -14,38 +14,61 @@
 {% elif s and s.state == "failed" %}<p class="note bad">{{ failed }}</p>
 {% elif s and s.state == "skipped" %}<p class="muted">{{ s.data.why | prose }}</p>{% endif %}
 {% endmacro %}
-{% macro stale(s) %}{% if latest and s.head_sha != latest.head_sha %}<p class="muted">About {{ s.head_sha[:7] }}, an earlier version of this pull request.</p>{% endif %}{% endmacro %}
+{% macro count(n) %}{% if n %}<span class="count">{{ n }}</span>{% endif %}{% endmacro %}
+{% macro stale(s) %}{% if latest and s.head_sha != latest.head_sha %}<p class="muted">About <code>{{ s.head_sha[:7] }}</code>, an earlier version of this pull request.</p>{% endif %}{% endmacro %}
 {% set tour = sections.get("tour") %}
 {% set app = sections.get("app") %}
 {% set explored = sections.get("exploration") %}
 {% set structure = sections.get("structure") %}
-{% block header %}{% endblock %}
+{% block header %}
+<header class="slim"><div><span class="brand">{% include "_mark.html" %}</span>
+<span class="muted where">{{ ref.repo.full_name }} #{{ ref.number }}</span>
+{% if about.url %}<a class="button quiet" href="{{ about.url }}">Open the pull request</a>{% endif %}</div></header>
+{% endblock %}
 {% block main %}
 <style>
-main { max-width: 84rem; }
-.lead p { font-size: 1.05rem; }
-section { scroll-margin-top: 1rem; }
-section > h2 { font-size: 1.25rem; margin: 0 0 .5rem; }
-section + section { margin-top: 3.25rem !important; }
+main, header > div { max-width: 84rem; }
+.slim > div { gap: .5rem 1rem; padding-block: .6rem; }
+.slim .button { margin-left: auto; padding: .3rem .8rem; font-size: .9rem; color: var(--ink); border: 1px solid var(--control); }
+.slim .brand { margin: 0; }
+.sections a { display: flex; justify-content: space-between; gap: .75rem; }
+.sections .count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.lead p { font-size: 1.1rem; line-height: 1.6; max-width: 46rem; }
+section { scroll-margin-top: 1.5rem; }
+section > h2 { font-size: 1.3rem; letter-spacing: -.01em; margin: 0 0 .6rem; }
+section + section { margin-top: 4rem !important; }
 .compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem 1.5rem; margin: 1rem 0; }
 .compare p { margin: 0; }
 .compare h3 { margin: 0 0 .25rem; font-size: .9rem; color: var(--muted); font-weight: 550; }
-.compare a, .shot a { display: block; width: fit-content; max-width: 100%; max-height: 26rem; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+.compare a, .shot a { display: block; width: fit-content; max-width: 100%; max-height: 26rem; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; transition: border-color .15s; }
+.compare a:hover, .shot a:hover { border-color: var(--accent); }
 .compare img, .shot img { display: block; max-width: 100%; }
 .step { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: 1rem 2rem; padding: 1.5rem 0; border-top: 1px solid var(--line); }
 .step h3 { margin-top: 0; }
+.step > :first-child { position: sticky; top: 1.5rem; align-self: start; }
+.step .hunk:last-child { margin-bottom: 0; }
 .step > .shot { max-width: 30rem; }
 .hunk { margin: 0 0 1rem; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
-.hunk figcaption { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem .8rem; border-bottom: 1px solid var(--line); font: .8rem ui-monospace, monospace; color: var(--muted); overflow-wrap: anywhere; }
+.hunk figcaption { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem .8rem; border-bottom: 1px solid var(--line); font: .8rem var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .hunk figcaption span { white-space: nowrap; }
 .hunk pre { margin: 0; padding: .4rem 0; border: 0; border-radius: 0; font-size: .8rem; white-space: pre; overflow-x: auto; }
 .hunk pre span { display: block; padding: 0 .8rem; width: max-content; min-width: 100%; }
 .add { background: light-dark(#e3f4ea, #17392a); }
 .del { background: light-dark(#fbe7e4, #46211d); }
-.tag { font-size: .8rem; font-weight: 550; color: var(--muted); }
-.tag.works, .tag.fixed, .tag.added { color: var(--accent); }
-.tag.problem, .tag.open, .tag.removed { color: var(--bad); }
-.facts { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: .5rem 0 0; }
+.tag { display: inline-block; font-size: .8rem; font-weight: 550; line-height: 1.5; color: var(--muted); background: var(--wash); border-radius: 5px; padding: .05rem .5rem; white-space: nowrap; }
+.tag.works, .tag.fixed, .tag.added { color: var(--accent); background: var(--good-wash); }
+.tag.problem, .tag.open, .tag.removed { color: var(--bad); background: var(--bad-wash); }
+.head .facts { display: flex; flex-wrap: wrap; gap: .5rem; margin: .9rem 0 0; }
+.finding { margin: 0; }
+.finding > summary { display: flex; align-items: baseline; gap: .75rem 1rem; cursor: pointer; list-style: none; padding: .85rem 1.1rem; }
+.finding > summary::-webkit-details-marker { display: none; }
+.finding > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; rotate: -45deg; translate: 0 -.15rem; transition: rotate .15s; }
+.finding[open] > summary::before { rotate: 45deg; }
+.finding > summary:hover { background: light-dark(#f7f9f7, #222624); }
+.finding > summary > :nth-child(1) { flex: 1; min-width: 0; }
+.finding > div { padding: 0 1.1rem 1rem 2.5rem; }
+.rows > li.fold { display: block; padding: 0; }
+.fix { margin-top: .75rem; }
 .rows > li.block { display: block; }
 .rows > li.block p { margin: .25rem 0; }
 .structure td, .structure th { text-align: left; padding: .35rem 1rem .35rem 0; vertical-align: top; overflow-wrap: anywhere; }
@@ -53,23 +76,32 @@ section + section { margin-top: 3.25rem !important; }
 .log { list-style: none; padding: 0; margin: .5rem 0; }
 .log li { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 1rem; padding: .3rem 0; }
 .log time { color: var(--muted); font-variant-numeric: tabular-nums; }
-@media (max-width: 60rem) { .step { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 60rem) { .step { grid-template-columns: minmax(0, 1fr); } .step > :first-child { position: static; } }
+@media (max-width: 48rem) { .where { order: 3; width: 100%; } .slim .brand { width: auto; } .finding > summary { flex-wrap: wrap; } .finding > div { padding-left: 1.1rem; } }
 @media (max-width: 34rem) { .log li { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 </style>
-<p class="muted">{{ ref.repo.full_name }} #{{ ref.number }}</p>
+{% set tried = explored.data.steps if explored and explored.state == "done" else [] %}
+{% set troubles = tried | selectattr("result", "equalto", "problem") | list | length %}
+{% set changed_pages = app.data.pages | selectattr("changed") | list | length if app else 0 %}
+<div class="head"><div>
 <h1>{{ about.title or "Pull request" }}</h1>
-<p class="muted facts"><span>By {{ about.author or "unknown" }}, into {{ about.base_branch or "the base branch" }}</span>
-{% if latest %}<span>Reviewed at {{ latest.head_sha[:7] }}</span>{% endif %}
-<span>{{ open_count }} open finding{{ "" if open_count == 1 else "s" }}</span>
-{% if about.url %}<a href="{{ about.url }}">Open the pull request</a>{% endif %}</p>
+{% if about.author %}<p class="muted">By {{ about.author }}, into {{ about.base_branch }}{% if latest %}. Reviewed at <code>{{ latest.head_sha[:7] }}</code>{% endif %}</p>{% endif %}
+<p class="facts">
+{% if not latest %}<span class="tag">Review in progress</span>
+{% elif open_count %}<span class="tag open">{{ open_count }} open finding{{ "" if open_count == 1 else "s" }}</span>
+{% else %}<span class="tag fixed">{{ "No open findings" if findings else "Nothing found" }}</span>{% endif %}
+{% if app and app.data.problem %}<span class="tag problem">The app doesn't start</span>{% elif app and app.data.running %}<span class="tag works">The app starts</span>{% endif %}
+{% if troubles %}<span class="tag problem">{{ troubles }} problem{{ "" if troubles == 1 else "s" }} when trying it out</span>{% endif %}
+</p>
+</div></div>
 
 <div class="split">
 <nav class="sections" aria-label="Report">
 <a href="#explained">The change explained</a>
-<a href="#findings">Findings</a>
-<a href="#looks">How it looks</a>
-<a href="#tried">Trying it out</a>
-<a href="#suggestions">Interface ideas</a>
+<a href="#findings">Findings{{ count(findings | length) }}</a>
+<a href="#looks">How it looks{{ count(changed_pages) }}</a>
+<a href="#tried">Trying it out{{ count(tried | length) }}</a>
+<a href="#suggestions">Interface ideas{{ count((explored.data.get("suggestions") or []) | length if explored else 0) }}</a>
 <a href="#structure">Structure</a>
 <a href="#activity">What I did</a>
 </nav>
@@ -114,11 +146,13 @@ section + section { margin-top: 3.25rem !important; }
 {% if findings %}
 <ul class="rows">
 {% for f in findings %}
-<li class="block"><strong>{{ f.title | inline }}</strong> <span class="tag {{ f.status }}">{{ f.status | capitalize }}{% if f.fixed_in %} in {{ f.fixed_in[:7] }}{% endif %}</span>
-<small>{{ f.file }}:{{ f.line }} · {{ f.category }} · severity {{ f.severity }} · confidence {{ f.confidence }}</small>
-{{ f.body | prose }}
+<li class="fold"><details class="finding"{% if f.status == "open" %} open{% endif %}>
+<summary><span><strong>{{ f.title | inline }}</strong><small><code>{{ f.file }}:{{ f.line }}</code> · {{ f.category }}</small></span>
+<span class="tag {{ f.status }}">{{ f.status | capitalize }}{% if f.fixed_in %} in {{ f.fixed_in[:7] }}{% endif %}</span></summary>
+<div>{{ f.body | prose }}
 {% if f.dismissed_because %}<p class="muted">Dismissed because: {{ f.dismissed_because }}</p>{% endif %}
-{% if f.proposed_fix and f.status == "open" %}<div class="muted">{{ ("Suggested fix: " ~ f.proposed_fix) | prose }}</div>{% endif %}</li>
+{% if f.proposed_fix and f.status == "open" %}<div class="fix"><strong>Suggested fix</strong>{{ f.proposed_fix | prose }}</div>{% endif %}
+<small>Severity {{ f.severity }} of 100, confidence {{ f.confidence }}</small></div></details></li>
 {% endfor %}
 </ul>
 {% elif latest %}<p class="muted">Nothing was found.</p>
@@ -220,6 +254,14 @@ section + section { margin-top: 3.25rem !important; }
 </div>
 </div>
 <script>
+const links = [...document.querySelectorAll(".sections a")];
+function mark() {  // the section that is being read
+  const at = links.findLast(a => document.querySelector(a.hash).getBoundingClientRect().top < innerHeight / 3);
+  const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 4;
+  for (const a of links) a.toggleAttribute("aria-current", a === (end && scrollY ? links.at(-1) : at || links[0]));
+}
+addEventListener("scroll", mark, { passive: true });
+mark();
 for (const t of document.querySelectorAll("time")) t.textContent = new Date(t.dateTime).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 {% if working %}setTimeout(() => location.reload(), 20000);{% endif %}
 </script>

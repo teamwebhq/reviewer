@@ -92,6 +92,7 @@ class Readers:
             "report_sign_in.html",
             status=status,
             forge=self._forge.sign_in_label if self._forge else "",
+            icon=self._forge.sign_in_icon if self._forge else "",
             token=token,
             user=user,
             problem=problem,

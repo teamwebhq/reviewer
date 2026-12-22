@@ -2,9 +2,12 @@
 {% block title %}{{ "Write a skill" if new else name }}{% endblock %}
 {% block tab %}Skills{% endblock %}
 {% block main %}
+<div class="head"><div>
+<a class="crumb" href="/skills">Skills</a>
 <h1>{{ "Write a skill" if new else name }}</h1>
 {% if new %}<p class="muted">Have a <code>SKILL.md</code> already? Paste all of it under Instructions and leave the
 name and description empty.</p>{% endif %}
+</div></div>
 {% if error %}<p class="note bad" role="alert">{{ error }} Nothing was saved.</p>{% endif %}
 <form method="post" action="{{ '/skills' if new else '/skills/' ~ name }}">
 {% if new %}

@@ -94,6 +94,11 @@ class SignIn(Protocol):
         """What people call the forge. Empty while signing in isn't set up."""
         ...
 
+    @property
+    def sign_in_icon(self) -> str:
+        """For the button: an SVG path on a grid of 16 by 16, or empty."""
+        ...
+
     def sign_in_url(
         self, *, callback_url: str, state: str, code_challenge: str, choose_account: bool
     ) -> str:

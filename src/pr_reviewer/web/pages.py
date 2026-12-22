@@ -222,8 +222,10 @@ class SettingsPages:
             repo = await self._known_repo(full_name)
         except PluginError as exc:
             return render("problem.html", status=502, message=str(exc), back="/")
-        if "switch" in form:  # from the list of repositories
+        if "switch" in form:
             await self._store.set_enabled(repo, form["switch"][0] == "on")
+            if "stay" in form:  # from its own page
+                return RedirectResponse(self._repo_url(repo), 303)
             query = form.get("q", [""])[0]
             return RedirectResponse(f"/?{urlencode({'q': query})}" if query else "/", 303)
         if "forget" in form:

@@ -16,21 +16,23 @@
 </ul>
 {% endmacro %}
 {% block main %}
+<div class="head"><div>
 <h1>Repositories</h1>
 <p class="muted">Only pull requests in the repositories you switch on are reviewed. Reviews start with
 the next pull request or push.</p>
+</div></div>
 {% if problem %}
 <p class="note bad" role="alert">The repositories could not be listed: {{ problem }}.
 <a href="/setup">Check the connection</a></p>
 {% endif %}
 {% if total %}
 <div class="bar">
-<form role="search"><input type="search" name="q" value="{{ query }}" placeholder="Find a repository, then press Enter" aria-label="Find a repository"></form>
-<a href="/?refresh">Refresh list</a>
+<form role="search"><input type="search" name="q" value="{{ query }}" placeholder="Find a repository" aria-label="Find a repository"></form>
+<a class="button quiet" href="/?refresh">Refresh list</a>
 </div>
 {% endif %}
-{% if on %}<h2>Reviewed</h2>{{ rows(on, true) }}{% endif %}
-{% if off %}<h2>Not reviewed</h2>{{ rows(off, false) }}{% endif %}
+{% if on %}<h2>Reviewed <span class="count">{{ on | length }}</span></h2>{{ rows(on, true) }}{% endif %}
+{% if off %}<h2>Not reviewed <span class="count">{{ off | length }}</span></h2>{{ rows(off, false) }}{% endif %}
 {% if not on and not off and not problem %}
 <p class="note">{% if query %}No repository matches “{{ query }}”. <a href="/">Show all</a>
 {% else %}The reviewer has no access to any repository yet. Give it some where you installed it, then
