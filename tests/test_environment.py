@@ -183,6 +183,7 @@ async def test_app_that_does_not_start(configured, app: App, agent, forge, on_ma
     await app.opened()
     [said] = [body for ref, body in forge.comments if ref.thread is None]
     assert "`test ! -e broken` failed" in said
+    assert f"at `{forge.pull_requests[REF].head_sha[:7]}`" in said
     assert ("isn't because of this pull request" in said) == on_main
     assert "could not be started" in agent.tasks[0].prompt
     if not on_main:  # once it is repaired, the comment says so

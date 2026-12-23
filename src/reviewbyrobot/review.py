@@ -25,10 +25,11 @@ from reviewbyrobot.domain import (
     PullRequestRef,
     ThreadRef,
 )
-from reviewbyrobot.environment import Environments
+from reviewbyrobot.environment import App, Environments
 from reviewbyrobot.explain import REPORT_COMMENT, report_comment
 from reviewbyrobot.findings import DISMISSED, OPEN, Findings
 from reviewbyrobot.fixes import plan
+from reviewbyrobot.outdated import Outdated, unless_outdated
 from reviewbyrobot.plugin_settings import PluginSettings
 from reviewbyrobot.plugins.interfaces import PluginError
 from reviewbyrobot.plugins.loader import Plugins
@@ -305,9 +306,18 @@ class Reviewer:
         self._settings = ReviewSettingsStore(sessions)
 
     async def review(self, ref: PullRequestRef, *, force: bool = False) -> ReviewRow | None:
-        """Review the current head. Returns None if there was nothing to do: a draft, or a
-        commit that has been reviewed already. `force` reviews those too. Where only our own
-        commits are new, just those are reviewed, unless forced."""
+        """Review the current head, and start again if somebody pushes meanwhile. Returns None if
+        there was nothing to do: a draft, or a commit that has been reviewed already. `force`
+        reviews those too. Where only our own commits are new, just those are reviewed, unless
+        forced."""
+        while True:
+            try:
+                return await self._review_head(ref, force=force)
+            except Outdated as exc:
+                # The push asks for a review too. That will find that this did it.
+                log.info("%s#%s moved on to %s", ref.repo.full_name, ref.number, exc)
+
+    async def _review_head(self, ref: PullRequestRef, *, force: bool) -> ReviewRow | None:
         forge = self._plugins.forge
         pr = await forge.get_pull_request(ref)
         since = None if force else await self._findings.last_reviewed(pr)
@@ -320,6 +330,12 @@ class Reviewer:
         await self._tell(ref, f"⏳ **I'm reviewing this again**, now at {head}.")
         try:
             row = await self._review(pr, since)
+        except Outdated:
+            await self._reports.log(ref, f"Stopped reviewing {pr.head_sha[:7]}: somebody pushed")
+            await forge.set_status(
+                pr, CheckStatus(state=CheckState.NEUTRAL, title="Stopped: there is a newer commit")
+            )
+            raise
         except Exception as exc:
             log.warning("review of %s#%s failed: %s", ref.repo.full_name, ref.number, exc)
             await self._reports.log(ref, f"The review of {pr.head_sha[:7]} failed")
@@ -435,28 +451,42 @@ class Reviewer:
         learned = await self._findings.lessons(pr.ref.repo, besides=pr.ref.number)
         lessons = [finding for finding, _ in learned]
         async with self._environments.open(pr) as app:
-            look = await self._app_check.look_and_report(app, pr)
-            about_app = app.for_agent() + look.for_agent()
-            space = app.space
-            own = None
-            if since:
-                listed = await space.execute(f"cd {WORKDIR} && git rev-list {since}..HEAD")
-                commits = set(listed.stdout.split())
-                own = OwnWork(since, [f for f in earlier + asked_for if f.fixed_in in commits])
+            # Not while it is being set up: that serves every pull request.
+            work = self._look(app, pr, policy, earlier, asked_for, lessons, since)
+            return await unless_outdated(self._plugins.forge, pr, work)
 
-            async def run(text: str, schema: dict[str, Any]) -> AgentResult:
-                return await space.run_agent(
-                    AgentTask(
-                        kind=AgentTaskKind.REVIEW,
-                        workdir=WORKDIR,
-                        prompt=text,
-                        output_schema=schema,
-                        skills=policy.skills,
-                    )
+    async def _look(
+        self,
+        app: App,
+        pr: PullRequest,
+        policy: Policy,
+        earlier: list[FindingRow],
+        asked_for: list[FindingRow],
+        lessons: list[FindingRow],
+        since: str | None,
+    ) -> tuple[ReviewOutput, AgentUsage]:
+        look = await self._app_check.look_and_report(app, pr)
+        about_app = app.for_agent() + look.for_agent()
+        space = app.space
+        own = None
+        if since:
+            listed = await space.execute(f"cd {WORKDIR} && git rev-list {since}..HEAD")
+            commits = set(listed.stdout.split())
+            own = OwnWork(since, [f for f in earlier + asked_for if f.fixed_in in commits])
+
+        async def run(text: str, schema: dict[str, Any]) -> AgentResult:
+            return await space.run_agent(
+                AgentTask(
+                    kind=AgentTaskKind.REVIEW,
+                    workdir=WORKDIR,
+                    prompt=text,
+                    output_schema=schema,
+                    skills=policy.skills,
                 )
+            )
 
-            text = prompt(pr, space.merge_base, earlier, lessons, policy, about_app, own)
-            return await look_until_done(run, text, policy)
+        text = prompt(pr, space.merge_base, earlier, lessons, policy, about_app, own)
+        return await look_until_done(run, text, policy)
 
     async def _settle_fixed(self, pr: PullRequest, fixed: list[FindingRow]) -> None:
         for finding in fixed:

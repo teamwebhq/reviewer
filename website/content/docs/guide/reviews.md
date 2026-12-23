@@ -14,6 +14,8 @@ In every repository you switched on, it reviews:
 
 It skips drafts, unless you ask. After a push it reviews the whole change again, and knows what it found before. Only for [its own commits](../fixes/#it-reviews-its-own-commits) it looks at just those.
 
+If someone pushes while it is reviewing, it stops and starts again on the new commit.
+
 ## What it does
 
 The agent has the whole repository in its sandbox, not only the diff. It can follow a function to where it is used, run your tests, and use the running app if there is a [`.reviewer.yml`](../../your-app/). It also reads the instructions that the repository has for Claude, such as `CLAUDE.md`.

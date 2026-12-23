@@ -141,14 +141,17 @@ class AppCheck:
         if not text:
             if not commented:
                 return
-            text = "The app starts, and the pages I looked at are the same as before."
+            text = (
+                f"The app starts at `{pr.head_sha[:7]}`, and the pages I looked at are the same as "
+                "before."
+            )
         await self._plugins.forge.comment(pr.ref, text, sticky_key=COMMENT)
         if not commented:
             await self._findings.update_state(pr.ref, app_comment=True)
 
     @staticmethod
     def _problem(pr: PullRequest, data: dict[str, Any]) -> str:
-        text = f"**I couldn't start the app**: {data['problem']}."
+        text = f"**I couldn't start the app** at `{pr.head_sha[:7]}`: {data['problem']}."
         if data["started_before"]:
             text += f" It does start without this pull request, on `{pr.base_branch}`."
         elif data["started_before"] is False:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from reviewbyrobot.app import register_handlers
@@ -18,6 +20,7 @@ from reviewbyrobot.findings import Findings
 from reviewbyrobot.fixes import Fixer
 from reviewbyrobot.jobs import JobQueue
 from reviewbyrobot.onboarding import Onboarding
+from reviewbyrobot.plugins.interfaces import PluginError
 from reviewbyrobot.plugins.loader import Plugins
 from reviewbyrobot.replies import Replier
 from reviewbyrobot.review import MAX_LOOKS, Reviewer, ReviewFailed
@@ -94,6 +97,54 @@ async def test_a_commit_is_reviewed_once_unless_forced(
     assert await reviewer.review(REF, force=True)
     status = forge.statuses[-1][1]
     assert (status.state, status.title) == (CheckState.NEUTRAL, "2 open findings")
+
+
+@pytest.mark.parametrize("finishes", [False, True])
+async def test_a_push_starts_the_review_again(
+    reviewer: Reviewer, plugins, forge: LocalForge, agent: WatchingAgent, monkeypatch, finishes
+) -> None:
+    monkeypatch.setattr("reviewbyrobot.outdated.CHECK_S", 0.05)
+    first, run, stopped = forge.pull_requests[REF].head_sha, agent.run, []
+
+    async def pushed_meanwhile(sandboxes, sandbox, task):
+        if forge.pull_requests[REF].head_sha == first:
+            commit(forge, "feature", more="1")
+            if not finishes:
+                try:
+                    await asyncio.sleep(30)
+                finally:
+                    stopped.append(True)
+        return await run(sandboxes, sandbox, task)
+
+    monkeypatch.setattr(agent, "run", pushed_meanwhile)
+    review = await reviewer.review(REF)
+    head = forge.pull_requests[REF].head_sha
+    assert review and review.head_sha == head != first
+    assert len(forge.reviews) == 1 and stopped == ([] if finishes else [True])
+    assert [s.title for _, s in forge.statuses] == [
+        "Reviewing",
+        "Stopped: there is a newer commit",
+        "Reviewing",
+        "1 open finding",
+    ]
+    assert await reviewer.review(REF) is None  # what the push itself asks for
+    assert await plugins.sandbox.list(labels={}) == []
+
+
+async def test_not_knowing_whether_it_moved_does_not_stop_a_review(
+    reviewer: Reviewer, forge: LocalForge, monkeypatch
+) -> None:
+    get, asked = forge.get_pull_request, []
+
+    async def down_later(ref):
+        asked.append(ref)
+        if len(asked) > 1:
+            raise PluginError("down")
+        return await get(ref)
+
+    monkeypatch.setattr(forge, "get_pull_request", down_later)
+    assert await reviewer.review(REF)
+    assert len(asked) > 1
 
 
 async def test_settings_shape_the_review(
