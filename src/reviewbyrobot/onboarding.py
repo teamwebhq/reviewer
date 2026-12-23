@@ -116,6 +116,16 @@ Work it out by doing it: run every command that you put in the file, in that ord
 the app answers. Change no other file of the repository. If it can't work without such a change,
 say which one.
 
+Finish as soon as that works. The file is then tried on a fresh machine, with all its commands,
+tests and screenshots, and you get to repair what goes wrong. So don't do that work twice:
+
+- Don't start over to prove that the file works from nothing, and don't repeat what has passed.
+- Check that the tests start and can reach what they need, with a few of them. Don't run them all.
+- Take no screenshots of the routes. It is enough that they answer and that the login works once.
+- Don't wait for longer than you have to. Let a command end by itself instead of watching its log
+  for a certain line. If you must wait for something, look every few seconds, stop as soon as it
+  is there or what you wait for has died, and give up after a minute or two without progress.
+
 You have {AGENT_TIMEOUT_S // 60} minutes. Write the file as soon as you have something that
 could work, and keep it up to date with what you find out: when the time is up, it is tried as it
 stands. Each command also has a limit when it is tried: {SETUP_TIMEOUT_S // 60} minutes in `setup`,
