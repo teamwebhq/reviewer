@@ -158,14 +158,13 @@ class Resolver:
             if name := await space.leaks(diff, pr.head_sha):
                 raise AgentFailed(f"the merge contains the value of {name}")
             if app.env and app.env.test:
-                output_of_tests = await app.tests_broken_since(pr.head_sha)
-                if output_of_tests is not None:
+                if problem := await app.tests_broken_since(pr.head_sha):
                     fence = "`" * 4
                     await self._say(
                         pr,
-                        "I merged it, but then the tests fail, so I didn't push it.\n\n"
+                        f"I merged it, but then {problem}, so I didn't push it.\n\n"
                         f"<details><summary>Output of the tests</summary>\n\n{fence}\n"
-                        f"{output_of_tests}\n{fence}\n</details>",
+                        f"{problem.output}\n{fence}\n</details>",
                     )
                     return
 

@@ -28,7 +28,6 @@ from reviewbyrobot.environment import (
     TEST_TIMEOUT_S,
     App,
     Environments,
-    tail,
 )
 from reviewbyrobot.jobs import JobQueue
 from reviewbyrobot.plugin_settings import PluginSettings
@@ -96,7 +95,8 @@ How it is used:
   `before_snapshot`. `start` must get the pull request's code running, and apply its migrations.
 - `ready.url` has to answer with a success, without signing in.
 - `test` must test the code that is checked out. If an image contains the code, it has to be built
-  again. Leave tests out that need the internet or real accounts.
+  again. Leave tests out that need the internet or real accounts. It runs all of them, before a
+  merge is pushed. To check a fix, an agent works out from it how to run only a few.
 - If several Compose services share an image, let only one of them build it.
 - `routes` are up to 8 pages that show most of the app, the same on every visit. `fill` maps CSS
   selectors to what to type. Only use an account that the repository itself creates for
@@ -446,13 +446,12 @@ class Onboarding:
                 trial.works.append("The start commands succeed.")
             await self._try_pages(app, trial)
             if env.test:
-                progress.command(env.test)
-                code, output = await app.space.attempt(env.test, timeout_s=TEST_TIMEOUT_S)
-                if code == 0:
-                    trial.works.append("The tests pass.")
+                if problem := await app.test(env.test):
+                    said = str(problem)
+                    trial.problem = f"{said[0].upper()}{said[1:]}. {trial.problem}".strip()
+                    trial.output = problem.output
                 else:
-                    trial.problem = f"The tests fail. {trial.problem}".strip()
-                    trial.output = tail(output)
+                    trial.works.append("The tests pass.")
         return trial
 
     async def _try_pages(self, app: App, trial: Trial) -> None:

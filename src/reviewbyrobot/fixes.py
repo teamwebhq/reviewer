@@ -23,7 +23,7 @@ from reviewbyrobot.domain import (
     ThreadComment,
     ThreadRef,
 )
-from reviewbyrobot.environment import App, Environments
+from reviewbyrobot.environment import App, Environments, TestProblem
 from reviewbyrobot.findings import FIXED, OPEN, REQUEST, Findings
 from reviewbyrobot.items import IDEA
 from reviewbyrobot.plugin_settings import PluginSettings
@@ -62,6 +62,11 @@ class Fix(BaseModel):
     explanation: str = Field(
         description="One to three sentences for the thread: what you changed and how you checked "
         "it, or why you changed nothing"
+    )
+    test_command: str = Field(
+        default="",
+        description="If you were told to give one: the command that runs only the tests that "
+        "matter for your change",
     )
 
 
@@ -140,14 +145,23 @@ be wrong, change nothing and explain.
 """
 
 TESTED = """
-The tests also run by themselves after you finish, and people are told the result. So leave out of
-your explanation whether you ran them.
+Don't run all tests of the repository. As `test_command`, give a command that runs only those that
+matter for your change: the tests that you added or changed, and those of the code that you touched
+and of what uses it. It runs in a new shell in the root of the checkout after you finish, and has to
+test the code as you leave it. Your change is only pushed if it succeeds. People are told what ran
+and how it went, so leave that out of your explanation. If a test fails without your change too,
+leave it out of the command, and name it in your explanation. If no test covers your change, give
+no command, and say how you checked it.
 """
 
 BROKE_TESTS = """
-You did this already, and it is committed. But with your change the tests fail, and they pass
-without it. Find out why, and repair your change. Only change a test if what it expects is wrong
-now. If you can't solve the problem without breaking something else, say that it isn't fixed.
+You did this already, and it is committed. But when I ran your `test_command`, {problem}:
+
+    {command}
+
+Find out why, and repair your change. Only change a test if what it expects is wrong now. If your
+change isn't to blame, repair the command, or have it run fewer tests if it took too long. If you
+can't solve the problem without breaking something else, say that it isn't fixed.
 
 <output>
 {output}
@@ -189,15 +203,20 @@ async def make_fix(
     app: App, pr: PullRequest, policy: Policy, finding: FindingRow, prompt: str
 ) -> tuple[Fix, Patch | None]:
     """Fix one finding on top of the workspace's current commit. Leaves the workspace clean. A fix
-    that breaks the tests gets a second try, and comes back without a patch if that fails too."""
+    whose tests don't pass gets a second try, and comes back without a patch if that fails too."""
     space = app.space
     tests = bool(app.env and app.env.test)
     prompt += FIX_RULES + (TESTED if tests else "")
     parent = (await space.execute(f"cd {WORKDIR} && git rev-parse HEAD")).stdout.strip()
-    broken: tuple[Fix, str] | None = None
+    broken: tuple[Fix, TestProblem] | None = None
     try:
         for _ in range(TRIES):
-            again = BROKE_TESTS.format(output=broken[1]) if broken else ""
+            again = ""
+            if broken:
+                tried, problem = broken
+                again = BROKE_TESTS.format(
+                    problem=problem, command=tried.test_command, output=problem.output
+                )
             output = await run_task(
                 app, pr, policy, AgentTaskKind.FIX, prompt + again, Fix.model_json_schema()
             )
@@ -222,11 +241,15 @@ async def make_fix(
             if name := await space.leaks(mbox, parent):
                 raise AgentFailed(f"the change contains the value of {name}")
             if tests:
-                output_of_tests = await app.tests_broken_since(parent)
-                if output_of_tests is not None:
-                    broken = fix, output_of_tests
-                    continue
-                said = f"{fix.explanation} {app.tests_note}"
+                note = "I found no tests that cover this, so I ran none."
+                if fix.test_command.strip():
+                    problem = await app.test(fix.test_command)
+                    await space.reset("HEAD")  # tests may leave files behind
+                    if problem:
+                        broken = fix, problem
+                        continue
+                    note = f"The tests for this pass: {code(fix.test_command)}"
+                said = f"{fix.explanation} {note}"
                 fix = fix.model_copy(update={"explanation": said})
             return fix, Patch(message=message, mbox=mbox, finding_id=finding.id)
     except AgentFailed, CommandFailed, PluginError:
@@ -238,13 +261,20 @@ async def make_fix(
     return (tests_broke(*broken) if broken else fix), None
 
 
-def tests_broke(fix: Fix, output: str) -> Fix:
+def code(command: str) -> str:
+    """A command as inline code, whatever is in it."""
+    command = " ".join(command.split())
+    return f"`` {command} ``" if "`" in command else f"`{command}`"
+
+
+def tests_broke(fix: Fix, problem: TestProblem) -> Fix:
     fence = "`" * 4
     return Fix(
         fixed=False,
-        explanation="I tried to fix this, but the tests fail with my change, so I didn't push it. "
-        f"What I did: {fix.explanation}\n\n<details><summary>Output of the tests</summary>\n\n"
-        f"{fence}\n{output}\n{fence}\n</details>",
+        explanation=f"I tried to fix this, but {problem} with my change, so I didn't push it. "
+        f"What I did: {fix.explanation} What I ran: {code(fix.test_command)}"
+        "\n\n<details><summary>Output of the tests</summary>\n\n"
+        f"{fence}\n{problem.output}\n{fence}\n</details>",
     )
 
 

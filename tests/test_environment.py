@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -233,18 +234,27 @@ async def test_screenshots(sessions, plugins, forge, agent, monkeypatch, public_
 # --- Tests before pushing ----------------------------------------------------------------
 
 
-async def test_fix_that_breaks_the_tests_is_not_pushed(configured, app: App, forge) -> None:
+NO_ADDS = "! grep -q '# adds' app.py"
+
+
+@pytest.fixture
+def tested(configured, agent: WorkingAgent) -> None:
+    """The agent names the tests to run, and the repository's own command isn't one of them."""
+    agent.responses["fix"]["test_command"] = f"echo ran >> ../tests; touch litter; {NO_ADDS}"
+
+
+async def test_fix_that_breaks_its_tests_is_not_pushed(tested, app: App, forge) -> None:
     await app.configure(autofix=Autofix.ALL)
     await app.opened()
     [(_, [patch])] = forge.pushes
-    assert "return a + b" in patch.mbox
-    assert any(body.endswith("Done. The tests pass.") for _, body in forge.comments)
+    assert "return a + b" in patch.mbox and "litter" not in patch.mbox
+    assert any("Done. The tests for this pass: `echo ran" in body for _, body in forge.comments)
     assert any("the tests fail with my change" in body for _, body in forge.comments)
     assert (await app.statuses())["Undocumented"] == "open"
 
 
 async def test_fix_gets_a_second_try_with_the_output(
-    configured, app: App, forge, agent: WorkingAgent
+    tested, app: App, forge, agent: WorkingAgent
 ) -> None:
     # The first try leaves "# adds" behind, which these tests don't allow.
     agent.commands = {
@@ -257,17 +267,55 @@ async def test_fix_gets_a_second_try_with_the_output(
     [(_, [patch])] = forge.pushes
     assert "+# sums" in patch.mbox and "# adds" not in patch.mbox
     assert (await app.statuses())["Undocumented"] == "fixed"
+    assert "the tests fail:" in agent.tasks[-1].prompt and NO_ADDS in agent.tasks[-1].prompt
 
 
-async def test_tests_that_failed_before_do_not_count(app: App, forge) -> None:
-    config = CONFIG.replace("! grep -q '# adds' app.py", "false")
+async def test_fix_without_tests_says_so(app: App, forge) -> None:
+    config = CONFIG.replace(NO_ADDS, "false")  # all tests: never run for a fix
     commit(forge, "main", config=config)
     commit(forge, "feature", config=config)
     await app.configure(autofix=Autofix.ALL)
     await app.opened()
     [(_, patches)] = forge.pushes
     assert len(patches) == 2
-    assert any("they did before this too" in body for _, body in forge.comments)
+    assert any("I found no tests that cover this" in body for _, body in forge.comments)
+
+
+async def test_fix_whose_tests_do_not_finish_is_not_pushed(
+    configured, app: App, forge, agent: WorkingAgent, monkeypatch
+) -> None:
+    monkeypatch.setattr("reviewbyrobot.environment.TEST_TIMEOUT_S", 0.5)
+    agent.responses["fix"]["test_command"] = "echo so far; exec sleep 20"
+    agent.responses["review"]["findings"] = [{**FINDING, "title": "Subtracts"}]
+    await app.configure(autofix=Autofix.ALL)
+    await app.opened()
+    assert forge.pushes == []
+    assert "the tests didn't finish within" in agent.tasks[-1].prompt
+    said = [body for _, body in forge.comments if "the tests didn't finish within" in body]
+    assert said and "so far" in said[0]
+
+
+@pytest.mark.parametrize(
+    "test, pushed, says",
+    [
+        ("false", True, "they did before this too"),
+        ("echo ran >> ../tests; exec sleep 20", False, "didn't finish within"),
+        # They fail with the merge. Without it, they take too long to tell.
+        ("! grep -q merged app.py && exec sleep 20", False, "the tests fail"),
+    ],
+)
+async def test_merge_whose_tests_do_not_pass(
+    app: App, forge, agent: WorkingAgent, conflict: str, monkeypatch, test, pushed, says
+) -> None:
+    monkeypatch.setattr("reviewbyrobot.environment.TEST_TIMEOUT_S", 0.5)
+    commit(forge, "feature", config=f"environment: {{ test: {json.dumps(test)} }}\n")
+    agent.commands["conflicts with"] = "echo merged > app.py"
+    forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update={"base_sha": conflict})
+    forge.mergeable[REF] = Mergeability.CONFLICTING
+    await app.configure(resolve_conflicts=True)
+    await app.deliver(PUSHED)
+    assert bool(forge.merges) == pushed
+    assert says in forge.comments[-1][1]
 
 
 async def test_merge_that_breaks_the_tests_is_not_pushed(

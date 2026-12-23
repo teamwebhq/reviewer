@@ -45,6 +45,7 @@ log = logging.getLogger(__name__)
 SETUP_TIMEOUT_S = 3600
 START_TIMEOUT_S = 1200
 TEST_TIMEOUT_S = 1800
+TIMED_OUT = 124  # the exit code of a command that a sandbox plugin stopped
 RETRY_FAILED_BUILD = timedelta(hours=1)
 OUTPUT_TAIL = 3000
 JOB = "environment"
@@ -59,6 +60,19 @@ def tail(output: str, limit: int = OUTPUT_TAIL) -> str:
     return output if len(output) <= limit else "…" + output[-limit:]
 
 
+@dataclass(frozen=True)
+class TestProblem:
+    __test__ = False  # pytest: this isn't a test
+
+    output: str  # the end of it
+    unfinished: bool = False  # they took too long, so nobody knows whether they pass
+
+    def __str__(self) -> str:
+        if self.unfinished:
+            return f"the tests didn't finish within {TEST_TIMEOUT_S // 60} minutes"
+        return "the tests fail"
+
+
 @dataclass
 class App:
     """The app in a workspace. `problem` says why it can't run, with the end of the output."""
@@ -71,7 +85,6 @@ class App:
     set_up_failed: bool = False
     tests_note: str = ""  # how the last tests went, for people
     on_command: Callable[[str], None] | None = None  # hears of each before it runs
-    _passes: dict[str, bool] = field(default_factory=dict)  # test results by commit
 
     @property
     def env(self) -> Environment | None:
@@ -164,28 +177,31 @@ class App:
         self.problem, self.output = problem, tail(output)
         return False
 
-    async def tests_broken_since(self, parent: str) -> str | None:
-        """Run the tests on what is checked out. If they fail but pass on `parent`, returns their
-        output. The checkout is left clean, on the commit it was on."""
+    async def test(self, command: str) -> TestProblem | None:
+        """Run tests on what is checked out. Returns what is wrong, if anything."""
+        started = time.monotonic()
+        if self.on_command:
+            self.on_command(command)
+        code, output = await self.space.attempt(command, timeout_s=TEST_TIMEOUT_S)
+        log.info("tests: %s: exit %s in %.0fs", command[:80], code, time.monotonic() - started)
+        return TestProblem(tail(output), unfinished=code == TIMED_OUT) if code else None
+
+    async def tests_broken_since(self, parent: str) -> TestProblem | None:
+        """Run all tests on what is checked out. Returns what is wrong, unless they fail on
+        `parent` too. The checkout is left clean, on the commit it was on."""
         assert self.env and self.env.test
         head = (await self.space.execute(f"cd {WORKDIR} && git rev-parse HEAD")).stdout.strip()
-        code, output = await self.space.attempt(self.env.test, timeout_s=TEST_TIMEOUT_S)
-        log.info("tests on %s: exit %s", head[:12], code)
-        if code == 0:
-            self.tests_note = "The tests pass."
-            if head != parent:  # it may be the next one's parent
-                self._passes[head] = True
-            await self.space.reset(head)
-            return None
-        if parent not in self._passes:
+        problem, before = await self.test(self.env.test), None
+        if problem and not problem.unfinished:  # what didn't finish can't be compared
             await self.space.reset(parent)
-            before, _ = await self.space.attempt(self.env.test, timeout_s=TEST_TIMEOUT_S)
-            self._passes[parent] = before == 0
-            log.info("tests on %s, before the change: exit %s", parent[:12], before)
+            before = await self.test(self.env.test)
         await self.space.reset(head)
-        if self._passes[parent]:
-            return tail(output)
-        self.tests_note = "The tests fail, but they did before this too."
+        if problem is None:
+            self.tests_note = "The tests pass."
+        elif before is None or before.unfinished:
+            return problem
+        else:
+            self.tests_note = "The tests fail, but they did before this too."
         return None
 
     def for_agent(self) -> str:
@@ -208,7 +224,10 @@ class App:
             text += f"It could not be started here: {self.problem}.\n"
             text += f"\n<output>\n{self.output}\n</output>\n" if self.output else ""
         if env.test:
-            text += f"\nRun the tests with `{env.test}`.\n"
+            text += (
+                f"\nThis runs all tests: `{env.test}`. That can take very long, so when you need "
+                "tests, work out from it how to run only those that matter for what you do.\n"
+            )
         return text + self.about_variables() + "\n"
 
     def about_variables(self) -> str:

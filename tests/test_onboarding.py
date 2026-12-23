@@ -262,3 +262,10 @@ async def test_no_time_to_write_anything(app, forge, agent, monkeypatch) -> None
     unfinished(agent, monkeypatch, None)
     draft = await ask(app, forge)
     assert draft["state"] == "failed" and "timed out" in draft["text"] and not draft["file"]
+
+
+async def test_says_that_the_tests_take_too_long(app, forge, drafts, monkeypatch) -> None:
+    monkeypatch.setattr("reviewbyrobot.environment.TEST_TIMEOUT_S", 0.5)
+    drafts += ['environment: { start: "true", test: "exec sleep 20" }\n', None]
+    assert (await ask(app, forge))["state"] == "proposed"
+    assert "What doesn't work yet: The tests didn't finish within" in forge.proposals[0][1]

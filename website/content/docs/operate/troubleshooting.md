@@ -58,7 +58,7 @@ The comment on the pull request shows the end of the output, and says whether th
 
 The reviewer always answers with the reason. The most common ones:
 
-- the tests fail with the fix. The output is in the answer;
+- the tests for the fix fail, or take longer than 30 minutes. The output is in the answer;
 - the pull request comes from a fork. The App can't push there;
 - a rule on GitHub doesn't let the App push to the branch.
 
