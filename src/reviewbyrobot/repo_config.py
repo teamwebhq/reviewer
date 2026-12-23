@@ -80,6 +80,7 @@ class Screenshots(_Section):
 
 class Preview(_Section):
     port: int = Field(ge=1, le=65535)
+    about: str = Field(default="", max_length=4000)  # for agents, such as which apps there are
     screenshots: Screenshots = Screenshots()
 
 

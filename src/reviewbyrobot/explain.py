@@ -115,7 +115,7 @@ The author describes it as follows:
 <description>
 {pr.body or "(no description)"}
 </description>
-"""
+{app.about}"""
     if found:
         text += f"""
 The review reported these problems already, and people see them on the same page. Don't repeat them:
@@ -147,7 +147,7 @@ change. Its code is in the current directory, and the change is
 <description>
 {pr.body or "(no description)"}
 </description>
-
+{app.about}
 Control a browser with short Playwright scripts in JavaScript. Put them in `../{PICTURES}`, and run
 them with `node`. A helper gives you a page{" that is signed in" if signed_in else ""}:
 
@@ -156,7 +156,8 @@ const {{ start }} = require("../{TOOLS}/session.js");
 (async () => {{
   // Or start({{ signedIn: false, viewport: {{ width: 390, height: 844 }} }})
   const {{ page, open, shot, close }} = await start();
-  console.log(await open("/some/path"));  // prints the status
+  // Prints the status. For another app that runs here, give the full address
+  console.log(await open("/some/path"));
   await page.getByRole("button", {{ name: "Save" }}).click();
   await shot("after-saving");  // saves after-saving.png in ../{PICTURES}
   await close();  // prints what the browser reported, such as script errors
@@ -175,8 +176,8 @@ Look at your pictures before you judge by them. Say "problem" only for what you 
 Suggest improvements that this app's users would really notice: things that are confusing, hard to
 reach, hard to read or missing. No matters of taste.
 
-Give at most twelve steps, and pictures where they show something. Stay on this app: don't open
-other sites. Don't change the code.
+Give at most twelve steps, and pictures where they show something. Stay on
+what runs here: don't open other sites. Don't change the code.
 {again}"""
 
 

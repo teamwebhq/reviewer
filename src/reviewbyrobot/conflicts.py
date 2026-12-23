@@ -9,15 +9,15 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from reviewbyrobot.domain import AgentTaskKind, Merge, Mergeability, PullRequest, PullRequestRef
-from reviewbyrobot.environment import Environments
+from reviewbyrobot.environment import App, Environments, TestProblem
 from reviewbyrobot.findings import Findings
-from reviewbyrobot.fixes import ATTEMPTS, AgentFailed, cannot_push, run_task
+from reviewbyrobot.fixes import ATTEMPTS, TRIES, AgentFailed, cannot_push, code, run_task
 from reviewbyrobot.plugin_settings import PluginSettings
 from reviewbyrobot.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
 from reviewbyrobot.plugins.loader import Plugins
 from reviewbyrobot.reports import Reports
 from reviewbyrobot.review_settings import Policy, ReviewSettingsStore
-from reviewbyrobot.workspace import IDENTITY, WORKDIR
+from reviewbyrobot.workspace import IDENTITY, WORKDIR, CommandFailed
 
 log = logging.getLogger(__name__)
 COMMENT = "conflicts"  # there is one comment about this, which is kept up to date
@@ -33,6 +33,39 @@ class Resolution(BaseModel):
         "what you need to know to do it. People read it after your work was committed and "
         "pushed, so don't describe the state of the merge or the working directory"
     )
+    test_command: str = Field(
+        default="",
+        description="If you were told to give one: the command that runs the tests for this merge",
+    )
+
+
+TESTED = """
+As `test_command`, give the command that tests this merge. Follow what the repository says about
+which tests to run. If it says nothing, run all of them if that takes a few minutes at most, and
+otherwise those that matter: the tests of the files that conflicted, and of code that one side
+changed and the other uses. It runs in a new shell in the root of the checkout after you finish, and
+has to test the code as you leave it. The merge is only pushed if it succeeds. People are told what
+ran and how it went, so leave that out of your explanation. If a test fails on either side without
+the merge too, leave it out of the command, and name it in your explanation. If no test covers what
+you resolved, give no command, and say how you checked it.
+"""
+
+BROKE_TESTS = """
+You did this already: the conflicts are resolved and staged, and the merge is still in progress.
+But when I ran your `test_command`, {problem}:
+
+    {command}
+
+Find out why, and repair the merge. Only change a test if what it expects is wrong now. If the
+merge isn't to blame, repair the command, or have it run fewer tests if it took too long. If you
+can't solve it, say that it isn't resolved.
+
+<output>
+{output}
+</output>
+
+Give the explanation for the merge as a whole.
+"""
 
 
 def resolve_prompt(pr: PullRequest, base: str, files: list[str], hint: str) -> str:
@@ -116,6 +149,33 @@ class Resolver:
             sticky_key=COMMENT,
         )
 
+    async def _try(
+        self, app: App, pr: PullRequest, policy: Policy, base: str, files: list[str], prompt: str
+    ) -> tuple[Resolution, str]:
+        """Have the agent resolve the conflicts. Returns its answer, and the merge as a diff to
+        the base branch if it did."""
+        space = app.space
+        schema = Resolution.model_json_schema()
+        output = await run_task(app, pr, policy, AgentTaskKind.RESOLVE_CONFLICTS, prompt, schema)
+        try:
+            result = Resolution.model_validate(output)
+        except ValidationError as exc:
+            raise AgentFailed(f"the agent's answer doesn't fit the schema: {exc}") from exc
+        if not result.resolved:
+            return result, ""
+        quoted = " ".join(shlex.quote(f) for f in files)
+        # Had the agent aborted the merge, this commit would undo the base branch's changes.
+        await space.execute(
+            f'cd {WORKDIR} && test "$(git rev-parse HEAD MERGE_HEAD | xargs)" = '
+            f"'{pr.head_sha} {base}' && "
+            f"! grep -sqE '^(<{{7}}|>{{7}})( |$)' -- {quoted} && git add -A && "
+            f"git diff --cached --binary --full-index --no-ext-diff {base} >../merge.diff"
+        )
+        diff = (await space.read_file("merge.diff")).decode(errors="surrogateescape")
+        if name := await space.leaks(diff, pr.head_sha):
+            raise AgentFailed(f"the merge contains the value of {name}")
+        return result, diff
+
     async def _merge(self, pr: PullRequest, policy: Policy, hint: str) -> None:
         async with self._environments.open(pr) as app:
             await app.start()
@@ -131,42 +191,50 @@ class Resolver:
             if not files:
                 log.info("%s#%s merges cleanly after all", pr.ref.repo.full_name, pr.ref.number)
                 return
-            output = await run_task(
-                app,
-                pr,
-                policy,
-                AgentTaskKind.RESOLVE_CONFLICTS,
-                resolve_prompt(pr, base, files, hint),
-                Resolution.model_json_schema(),
-            )
-            try:
-                result = Resolution.model_validate(output)
-            except ValidationError as exc:
-                raise AgentFailed(f"the agent's answer doesn't fit the schema: {exc}") from exc
-            if not result.resolved:
-                await self._say(pr, result.explanation)
+            tests = bool(app.env and app.env.test)
+            prompt = resolve_prompt(pr, base, files, hint) + (TESTED if tests else "")
+            again, note = "", ""
+            broken: tuple[Resolution, TestProblem] | None = None
+            for _ in range(TRIES):
+                try:
+                    result, diff = await self._try(app, pr, policy, base, files, prompt + again)
+                except AgentFailed, CommandFailed, PluginError:
+                    if broken is None:
+                        raise
+                    log.warning("the second try at a merge failed", exc_info=True)
+                    break
+                if not result.resolved:
+                    if broken is None:
+                        await self._say(pr, result.explanation)
+                        return
+                    break
+                broken = None
+                if not tests:
+                    break
+                if not result.test_command.strip():
+                    note = "I found no tests that cover this, so I ran none."
+                    break
+                problem = await app.test(result.test_command)
+                if problem is None:
+                    note = f"The tests for this pass: {code(result.test_command)}"
+                    break
+                broken = result, problem
+                again = BROKE_TESTS.format(
+                    problem=problem, command=result.test_command, output=problem.output
+                )
+                # The merge is in the index. Drop what the tests left behind.
+                await space.execute(f"cd {WORKDIR} && git checkout -q -- . && git clean -fdq")
+            if broken:
+                result, problem = broken
+                fence = "`" * 4
+                await self._say(
+                    pr,
+                    f"I merged it, but then {problem}, so I didn't push it. "
+                    f"What I ran: {code(result.test_command)}\n\n"
+                    f"<details><summary>Output of the tests</summary>\n\n{fence}\n"
+                    f"{problem.output}\n{fence}\n</details>",
+                )
                 return
-            quoted = " ".join(shlex.quote(f) for f in files)
-            # Had the agent aborted the merge, this commit would undo the base branch's changes.
-            await space.execute(
-                f'cd {WORKDIR} && test "$(git rev-parse HEAD MERGE_HEAD | xargs)" = '
-                f"'{pr.head_sha} {base}' && "
-                f"! grep -sqE '^(<{{7}}|>{{7}})( |$)' -- {quoted} && git add -A && "
-                f"git diff --cached --binary --full-index --no-ext-diff {base} >../merge.diff"
-            )
-            diff = (await space.read_file("merge.diff")).decode(errors="surrogateescape")
-            if name := await space.leaks(diff, pr.head_sha):
-                raise AgentFailed(f"the merge contains the value of {name}")
-            if app.env and app.env.test:
-                if problem := await app.tests_broken_since(pr.head_sha):
-                    fence = "`" * 4
-                    await self._say(
-                        pr,
-                        f"I merged it, but then {problem}, so I didn't push it.\n\n"
-                        f"<details><summary>Output of the tests</summary>\n\n{fence}\n"
-                        f"{problem.output}\n{fence}\n</details>",
-                    )
-                    return
 
         listed = ", ".join(f"`{f}`" for f in files)
         what = f"the conflicts with {pr.base_branch}"
@@ -184,6 +252,6 @@ class Resolver:
         await self._plugins.forge.comment(
             pr.ref,
             f"I merged `{pr.base_branch}` in {commit.sha} and resolved the conflicts in {listed}. "
-            f"{result.explanation} {app.tests_note}".strip(),
+            f"{result.explanation} {note}".strip(),
             sticky_key=COMMENT,
         )

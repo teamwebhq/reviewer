@@ -65,8 +65,7 @@ class Fix(BaseModel):
     )
     test_command: str = Field(
         default="",
-        description="If you were told to give one: the command that runs only the tests that "
-        "matter for your change",
+        description="If you were told to give one: the command that runs the tests for your change",
     )
 
 
@@ -145,13 +144,14 @@ be wrong, change nothing and explain.
 """
 
 TESTED = """
-Don't run all tests of the repository. As `test_command`, give a command that runs only those that
-matter for your change: the tests that you added or changed, and those of the code that you touched
-and of what uses it. It runs in a new shell in the root of the checkout after you finish, and has to
-test the code as you leave it. Your change is only pushed if it succeeds. People are told what ran
-and how it went, so leave that out of your explanation. If a test fails without your change too,
-leave it out of the command, and name it in your explanation. If no test covers your change, give
-no command, and say how you checked it.
+As `test_command`, give the command that tests your change. Follow what the repository says about
+which tests to run. If it says nothing, run all of them if that takes a few minutes at most, and
+otherwise those that matter: the tests that you added or changed, and those of the code that you
+touched and of what uses it. It runs in a new shell in the root of the checkout after you finish,
+and has to test the code as you leave it. Your change is only pushed if it succeeds. People are told
+what ran and how it went, so leave that out of your explanation. If a test fails without your change
+too, leave it out of the command, and name it in your explanation. If no test covers your change,
+give no command, and say how you checked it.
 """
 
 BROKE_TESTS = """

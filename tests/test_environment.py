@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -8,12 +7,13 @@ import pytest
 import reviewbyrobot.app_check as app_check
 from reviewbyrobot.domain import Mergeability
 from reviewbyrobot.environment import Environments
+from reviewbyrobot.explain import explore_prompt, tour_prompt
 from reviewbyrobot.plugins.interfaces import PluginError
 from reviewbyrobot.plugins.loader import Plugins
 from reviewbyrobot.plugins.stores import DiskArtifactStore
 from reviewbyrobot.repo_config import InvalidConfig, cache_key, parse
 from reviewbyrobot.review import Reviewer
-from reviewbyrobot.review_settings import Autofix
+from reviewbyrobot.review_settings import Autofix, Policy
 from reviewbyrobot.screenshots import Shot
 from reviewbyrobot.workspace import execute
 from tests.conftest import FINDING, REF, REPO, LocalForge, git
@@ -76,6 +76,7 @@ async def look_inside(environments: Environments, plugins: Plugins, pr, command:
 def test_config() -> None:
     config = parse(CONFIG + ROUTES + "review: {anything: goes}\n")
     assert config.app and config.app.cache.max_age == timedelta(days=1)
+    assert parse("preview: { port: 1, about: Two apps }").preview.about == "Two apps"
     assert config.routes == ["/", "/new", "/same"]
     assert parse("").app is None
     for bad in ("environment: {strat: x}", "environment: {cache: {max_age: 5}}", "a: [", "- x"):
@@ -271,7 +272,7 @@ async def test_fix_gets_a_second_try_with_the_output(
 
 
 async def test_fix_without_tests_says_so(app: App, forge) -> None:
-    config = CONFIG.replace(NO_ADDS, "false")  # all tests: never run for a fix
+    config = CONFIG.replace(NO_ADDS, "false")  # all tests: the agent didn't ask for them
     commit(forge, "main", config=config)
     commit(forge, "feature", config=config)
     await app.configure(autofix=Autofix.ALL)
@@ -295,39 +296,60 @@ async def test_fix_whose_tests_do_not_finish_is_not_pushed(
     assert said and "so far" in said[0]
 
 
-@pytest.mark.parametrize(
-    "test, pushed, says",
-    [
-        ("false", True, "they did before this too"),
-        ("echo ran >> ../tests; exec sleep 20", False, "didn't finish within"),
-        # They fail with the merge. Without it, they take too long to tell.
-        ("! grep -q merged app.py && exec sleep 20", False, "the tests fail"),
-    ],
-)
-async def test_merge_whose_tests_do_not_pass(
-    app: App, forge, agent: WorkingAgent, conflict: str, monkeypatch, test, pushed, says
-) -> None:
-    monkeypatch.setattr("reviewbyrobot.environment.TEST_TIMEOUT_S", 0.5)
-    commit(forge, "feature", config=f"environment: {{ test: {json.dumps(test)} }}\n")
-    agent.commands["conflicts with"] = "echo merged > app.py"
+@pytest.fixture
+async def merging(app: App, forge, agent: WorkingAgent, conflict: str) -> None:
+    """A pull request that conflicts. All tests of the repository fail, but the agent chooses
+    what to run."""
+    commit(forge, "feature", config="environment: { test: 'false' }\n")
+    agent.commands["conflicts with"] = "echo '# adds' > app.py"
     forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update={"base_sha": conflict})
     forge.mergeable[REF] = Mergeability.CONFLICTING
     await app.configure(resolve_conflicts=True)
+
+
+@pytest.mark.parametrize(
+    "test, pushed, says",
+    [
+        ("grep -q adds app.py", True, "The tests for this pass: `grep -q adds app.py`"),
+        ("", True, "I found no tests that cover this"),
+        (NO_ADDS, False, "the tests fail"),
+        ("echo so far; exec sleep 20", False, "didn't finish within"),
+    ],
+)
+async def test_merge_runs_the_tests_that_the_agent_names(
+    merging, app: App, forge, agent: WorkingAgent, monkeypatch, test, pushed, says
+) -> None:
+    monkeypatch.setattr("reviewbyrobot.environment.TEST_TIMEOUT_S", 0.5)
+    agent.responses["resolve_conflicts"]["test_command"] = test
     await app.deliver(PUSHED)
     assert bool(forge.merges) == pushed
     assert says in forge.comments[-1][1]
 
 
-async def test_merge_that_breaks_the_tests_is_not_pushed(
-    configured, app: App, forge, agent: WorkingAgent, conflict: str
+async def test_merge_gets_a_second_try_with_the_output(
+    merging, app: App, forge, agent: WorkingAgent
 ) -> None:
-    agent.commands["conflicts with"] = "echo '# adds' > app.py"
-    forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update={"base_sha": conflict})
-    forge.mergeable[REF] = Mergeability.CONFLICTING
-    await app.configure(resolve_conflicts=True)
+    agent.responses["resolve_conflicts"]["test_command"] = f"touch litter; {NO_ADDS}"
+    # What the first try resolved is still there, and what the tests left behind isn't.
+    again = "test ! -e litter && grep -q adds app.py && echo '# sums' > app.py"
+    agent.commands = {"the merge is still in progress": again, **agent.commands}
     await app.deliver(PUSHED)
-    assert forge.merges == []
-    assert "the tests fail" in forge.comments[-1][1]
+    [(_, merge)] = forge.merges
+    assert "+# sums" in merge.diff and "# adds" not in merge.diff and "litter" not in merge.diff
+    assert "the tests fail:" in agent.tasks[-1].prompt
+
+
+async def test_agents_hear_about_all_apps(environments, forge) -> None:
+    about = "environment: { start: 'true' }\npreview: { port: 80, about: The shop is at :81 }\n"
+    commit(forge, "feature", config=about)
+    pr = forge.pull_requests[REF]
+    async with environments.open(pr) as app:
+        for text in (
+            app.for_agent(),
+            explore_prompt(pr, app),
+            tour_prompt(pr, app, Policy(), "", ""),
+        ):
+            assert "The shop is at :81" in text
 
 
 async def test_disk_store(tmp_path) -> None:

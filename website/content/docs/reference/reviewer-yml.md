@@ -23,23 +23,24 @@ An unknown name in one of these sections is an error, so that a typo doesn't go 
 | `start` | commands that start the app on the pull request's code. At most 20 minutes | |
 | `ready.url` | the app has started when this address answers | |
 | `ready.timeout` | how many seconds to wait for that, up to 1800 | `120` |
-| `test` | one command that runs all the tests. It runs before a merge is pushed. For a fix, the agent works out from it how to run only the tests that matter. At most 30 minutes | |
+| `test` | one command that runs all the tests. Before a fix or a merge is pushed, the agent runs all of them if that is quick, and otherwise only those that matter. At most 30 minutes | |
 | `resources.cpu` | virtual CPUs of the sandbox | `2` |
 | `resources.memory_gb` | its memory | `4` |
 
 Two things to watch:
 
-- **`test` must test the code in the checkout.** If your image contains the code, build it as part of the command, for example with `docker compose run --build`.
+- **`test` must test the code in the checkout**, and so must the commands that the agent makes from it. If your image contains the code, build it as part of the command, for example with `docker compose run --build`.
 - **Build an image only once.** If several Compose services share one, let only one of them `build` it. Docker sometimes fails when it builds the same image twice at once.
 
-If the tests fail without a merge too, they don't stop the reviewer from pushing it. If they don't finish in time, they do.
+To decide yourself which tests run, say so in `preview.about` or in the reviewer's instructions for the repository. For example: "Always run all tests", or "Never run the whole suite. Our CI does that".
 
 ## preview
 
 | Setting | What it is |
 |---|---|
 | `port` | where the app listens. Required in this section |
-| `screenshots.routes` | up to 20 paths to take pictures of |
+| `about` | what the agents should know about what runs, such as [several apps](../../your-app/#several-apps-in-one-repository) and their addresses. At most 4,000 characters |
+| `screenshots.routes` | up to 20 paths to take pictures of. A full address works for another app in the sandbox |
 | `screenshots.login.url` | the page to sign in on |
 | `screenshots.login.fill` | what to enter: CSS selectors with their values. `$NAME` uses a variable |
 | `screenshots.login.submit` | the CSS selector of the button to press |

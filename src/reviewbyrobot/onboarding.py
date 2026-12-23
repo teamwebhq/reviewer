@@ -75,6 +75,8 @@ environment:
 
 preview:
   port: 8000
+  about: |                        # only if several apps run: what each is, and how to reach it
+    The admin is at http://localhost:8000. The shop is at http://localhost:8001 and calls its API.
   screenshots:
     login: {{ url: /login, fill: {{ "[name=user]": "demo" }}, submit: "button" }}
     routes: ["/", "/settings"]
@@ -95,8 +97,13 @@ How it is used:
   `before_snapshot`. `start` must get the pull request's code running, and apply its migrations.
 - `ready.url` has to answer with a success, without signing in.
 - `test` must test the code that is checked out. If an image contains the code, it has to be built
-  again. Leave tests out that need the internet or real accounts. It runs all of them, before a
-  merge is pushed. To check a fix, an agent works out from it how to run only a few.
+  again. Leave tests out that need the internet or real accounts. It runs all of them. To
+  check a fix or a merge, an agent runs this if it is quick, and otherwise works out from it how to
+  run only those that matter.
+- If the repository has several apps that work together, start all of them. `port` is the one that
+  people use most, and `about` tells the agents about all of them: what each is for, its full
+  address, how to sign in, and how they depend on each other. `ready.url` is best a page that needs
+  them all. `routes` can have full addresses, for pages of the other apps.
 - If several Compose services share an image, let only one of them build it.
 - `routes` are up to 8 pages that show most of the app, the same on every visit. `fill` maps CSS
   selectors to what to type. Only use an account that the repository itself creates for

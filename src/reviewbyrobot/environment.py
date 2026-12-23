@@ -83,7 +83,6 @@ class App:
     output: str = ""
     running: bool = False
     set_up_failed: bool = False
-    tests_note: str = ""  # how the last tests went, for people
     on_command: Callable[[str], None] | None = None  # hears of each before it runs
 
     @property
@@ -186,23 +185,13 @@ class App:
         log.info("tests: %s: exit %s in %.0fs", command[:80], code, time.monotonic() - started)
         return TestProblem(tail(output), unfinished=code == TIMED_OUT) if code else None
 
-    async def tests_broken_since(self, parent: str) -> TestProblem | None:
-        """Run all tests on what is checked out. Returns what is wrong, unless they fail on
-        `parent` too. The checkout is left clean, on the commit it was on."""
-        assert self.env and self.env.test
-        head = (await self.space.execute(f"cd {WORKDIR} && git rev-parse HEAD")).stdout.strip()
-        problem, before = await self.test(self.env.test), None
-        if problem and not problem.unfinished:  # what didn't finish can't be compared
-            await self.space.reset(parent)
-            before = await self.test(self.env.test)
-        await self.space.reset(head)
-        if problem is None:
-            self.tests_note = "The tests pass."
-        elif before is None or before.unfinished:
-            return problem
-        else:
-            self.tests_note = "The tests fail, but they did before this too."
-        return None
+    @property
+    def about(self) -> str:
+        """What the repository says about its app or apps, for prompts."""
+        text = self.config.preview.about.strip() if self.config.preview else ""
+        if not text:
+            return ""
+        return f"\nThe repository says this about what runs here:\n\n<about>\n{text}\n</about>\n"
 
     def for_agent(self) -> str:
         """What an agent in this workspace should know about the app."""
@@ -225,10 +214,11 @@ class App:
             text += f"\n<output>\n{self.output}\n</output>\n" if self.output else ""
         if env.test:
             text += (
-                f"\nThis runs all tests: `{env.test}`. That can take very long, so when you need "
-                "tests, work out from it how to run only those that matter for what you do.\n"
+                f"\nThis runs all tests: `{env.test}`. If that takes long here, work out from "
+                "it how to run only those that matter for what you do. Follow what the repository "
+                "says about when to run which tests.\n"
             )
-        return text + self.about_variables() + "\n"
+        return text + self.about + self.about_variables() + "\n"
 
     def about_variables(self) -> str:
         if not self.space.variables:

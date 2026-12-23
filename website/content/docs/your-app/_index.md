@@ -92,6 +92,23 @@ List pages under `preview.screenshots.routes`. The reviewer opens each with and 
 
 If people have to sign in, say how under `login`. Use a test account, and put its password in a [variable](variables/).
 
+## Several apps in one repository
+
+Start all of them in `start`. `preview.port` is the one that people use most. Describe the others under `preview.about`, which every agent gets to read, also the one that tries the app out in a browser:
+
+```yaml {filename=".reviewer.yml"}
+preview:
+  port: 8000
+  about: |
+    Two apps run here. The admin is at http://localhost:8000, signed in as demo.
+    The shop is at http://localhost:8001. It gets its products from the admin's API,
+    so a change to that API can break the shop.
+  screenshots:
+    routes: ["/", "http://localhost:8001/products"]
+```
+
+For `ready.url`, take a page that needs all of them. The sign-in under `login` is only for the app on `preview.port`.
+
 ## When the app doesn't start
 
 The pull request gets a comment that says why, with the end of the output, and whether the app starts without the change. The review goes on without the app.

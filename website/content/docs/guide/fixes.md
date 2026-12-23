@@ -14,7 +14,7 @@ You can ask in three places:
 
 Each fix is one commit, so you can read or revert it by itself. One request makes at most 10. They are pushed together, to the branch of the pull request.
 
-If the repository says how to run its [tests](../../your-app/), the reviewer tests each fix before it pushes. It runs only the tests that matter for that fix, not all of them, and its answer says which command it ran. If they fail, or take longer than 30 minutes, it tries once more with their output. If that doesn't help, it doesn't push the fix, and shows you the output. If no test covers the fix, it says so.
+If the repository says how to run its [tests](../../your-app/), the reviewer tests each fix before it pushes. It runs all of them if that is quick, and otherwise only those that matter for the fix. You can [say which](../../reference/reviewer-yml/#environment). Its answer says which command it ran. If they fail, or take longer than 30 minutes, it tries once more with their output. If that doesn't help, it doesn't push the fix, and shows you the output. If no test covers the fix, it says so.
 
 It never force-pushes, and it can't push to a pull request from a fork.
 
@@ -54,7 +54,7 @@ Comment `/reviewer resolve`, with a hint if you have one:
 /reviewer resolve keep our version of the prices table
 ```
 
-It merges the base branch into the pull request's branch, resolves the conflicts and runs all the tests. If they fail and didn't before, or take longer than 30 minutes, it doesn't push the merge. If it isn't sure, it pushes nothing and says what you have to decide.
+It merges the base branch into the pull request's branch, resolves the conflicts and runs tests, as for a fix. If they fail, or take longer than 30 minutes, it tries once more with their output. If that doesn't help, it doesn't push the merge. If it isn't sure, it pushes nothing and says what you have to decide.
 
 You can also have it do this by itself when a push makes a pull request conflict: switch on **Resolve merge conflicts**. If it can't, it doesn't try again until the branch changes.
 
