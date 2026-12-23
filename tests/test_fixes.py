@@ -21,7 +21,7 @@ from reviewbyrobot.environment import Environments
 from reviewbyrobot.events import BranchPushed, CommandIssued, PullRequestChanged
 from reviewbyrobot.explain import Explainer
 from reviewbyrobot.findings import Findings
-from reviewbyrobot.fixes import MAX_AUTOMATIC_PER_PR, MAX_ROUNDS, Fixer
+from reviewbyrobot.fixes import MAX_AUTOMATIC_PER_PR, MAX_ROUNDS, NOT_FIXED, Fixer
 from reviewbyrobot.jobs import JobQueue
 from reviewbyrobot.onboarding import Onboarding
 from reviewbyrobot.plugins.interfaces import HeadMoved, PluginError, UnsupportedOperation
@@ -162,7 +162,7 @@ async def test_fixes_what_it_is_sure_about(app: App, forge: LocalForge, tmp_path
         "Unsure": "open",
     }
     said = [body for _, body in forge.comments]
-    assert "Do you want A or B?" in said
+    assert f"Do you want A or B?\n\n{NOT_FIXED}" in said
     assert len([s for s in said if s.startswith("Fixed in ")]) == 2
     assert len(forge.resolved) == 2
     assert forge.statuses[-1][1].state is CheckState.PENDING  # until that is reviewed
@@ -188,6 +188,83 @@ async def test_forks_get_no_automatic_fixes_and_no_noise(app: App, forge: LocalF
     forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update={"is_fork": True})
     await app.opened()
     assert forge.pushes == [] and len(forge.comments) == 4  # the findings
+
+
+def next_steps(forge: LocalForge) -> dict[str, str]:
+    _, _, findings = forge.reviews[-1]
+    return {f.title: f.next_step.split("**")[1] for f in findings}
+
+
+async def test_says_what_happens_next(app: App, forge: LocalForge) -> None:
+    await app.configure(autofix=Autofix.SERIOUS)
+    await app.opened()
+    fixing, waiting = "I'm fixing this now.", "Waiting for you."
+    assert next_steps(forge) == {
+        "Subtracts": fixing,
+        "Doubtful": fixing,
+        "Undocumented": waiting,
+        "Unsure": waiting,
+    }
+    summary = forge.reviews[-1][1]
+    assert "I'm fixing 2 of these now. The other 2 are waiting for you." in summary
+    assert not any(f.promised for f in await app.findings.of(REF))
+
+
+async def test_promises_only_what_it_may_do(app: App, forge: LocalForge) -> None:
+    await app.configure(autofix=Autofix.ALL)
+    await app.findings.update_state(REF, automatic_fixes=MAX_AUTOMATIC_PER_PR - 1)
+    await app.opened()
+    assert list(next_steps(forge).values()).count("I'm fixing this now.") == 1
+    assert "I make at most 20 fixes without being asked" in forge.reviews[-1][1]
+
+
+async def test_forks_are_told_why(app: App, forge: LocalForge) -> None:
+    await app.configure(autofix=Autofix.ALL)
+    forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update={"is_fork": True})
+    await app.opened()
+    assert set(next_steps(forge).values()) == {"Waiting for you."}
+    assert "because it comes from a fork" in forge.reviews[-1][1]
+    assert "fix it" not in "".join(f.next_step for f in forge.reviews[-1][2])
+
+
+async def test_a_failed_agent_is_no_secret(app: App, forge: LocalForge, agent) -> None:
+    del agent.commands["Undocumented"]
+    await app.configure(autofix=Autofix.ALL)
+    await app.opened()
+    assert len(forge.pushes) == 1  # the other one worked out
+    [told] = [body for _, body in forge.comments if body.startswith("I couldn't fix this")]
+    assert told.endswith(NOT_FIXED)
+    assert not any(f.promised for f in await app.findings.of(REF))
+
+
+@pytest.mark.parametrize("error", [HeadMoved("x"), UnsupportedOperation("no"), RuntimeError("x")])
+async def test_no_promise_is_left_open(app: App, forge, monkeypatch, error: Exception) -> None:
+    async def push(*_args):
+        raise error
+
+    monkeypatch.setattr(forge, "push", push)
+    await app.configure(autofix=Autofix.ALL)
+    await app.opened()
+    told = [body for _, body in forge.comments if body.endswith(NOT_FIXED)]
+    assert len(told) == 3 and forge.pushes == []
+    assert not any(f.promised for f in await app.findings.of(REF))
+
+
+async def test_a_promise_survives_a_failure_after_posting(app: App, forge, monkeypatch) -> None:
+    await app.configure(autofix=Autofix.ALL)
+    set_status = forge.set_status
+
+    async def once_broken(pr, status):
+        if status.state is not CheckState.RUNNING and not forge.pushes and not broken:
+            broken.append(status)
+            raise PluginError("away")
+        await set_status(pr, status)
+
+    broken: list = []
+    monkeypatch.setattr(forge, "set_status", once_broken)
+    app.queue._backoff_base_s = 0
+    await app.opened()  # its job fails after posting the review, before the fixes, and runs again
+    assert broken and len(forge.reviews) == 1 and len(forge.pushes) == 1
 
 
 async def test_fix_command_takes_all_open_findings(

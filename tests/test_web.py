@@ -302,6 +302,8 @@ def test_pushing_settings(client: TestClient) -> None:
     client.post("/defaults", data=form)
     page = client.get(URL).text
     assert "Now: Serious problems it is sure about" in page and "Now: On" in page
+    assert "At least 85% confidence and a severity of 60" in page
+    assert "It always reviews what it pushed" in page and "After 3 rounds" in page
     page = client.post(URL, data={"autofix": "off", "resolve_conflicts": "off"}).text
     assert 'name="resolve_conflicts" value="off" checked' in page
     assert 'name="autofix" value="off" checked' in page

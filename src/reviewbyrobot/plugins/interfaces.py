@@ -134,7 +134,8 @@ class Forge(Plugin, Protocol):
         self, pr: PullRequest, summary: str, findings: list[Finding]
     ) -> dict[str, CommentRef]:
         """Post findings as one review. Returns finding id -> comment. A finding the forge
-        can't anchor to the diff is posted without a thread, never dropped."""
+        can't anchor to the diff is posted without a thread, never dropped. Each comment
+        includes the finding's `next_step`."""
         ...
 
     async def get_thread(self, thread: ThreadRef) -> list[ThreadComment]:

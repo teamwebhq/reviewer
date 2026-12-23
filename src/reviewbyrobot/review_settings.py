@@ -102,13 +102,23 @@ class AutofixInfo(NamedTuple):
     min_confidence: int
 
 
+SURE = 85  # out of 100: the confidence that a fix nobody asked for needs
+SERIOUS = 60  # out of 100, for the severity
+
 AUTOFIX: dict[Autofix, AutofixInfo] = {
-    Autofix.OFF: AutofixInfo("Never", "Only when someone asks for it.", 101, 101),
+    Autofix.OFF: AutofixInfo("Never", "Every finding waits for your reply.", 101, 101),
     Autofix.SERIOUS: AutofixInfo(
-        "Serious problems it is sure about", "Smaller ones wait for your reply.", 60, 85
+        "Serious problems it is sure about",
+        f"At least {SURE}% confidence and a severity of {SERIOUS} or more out of 100. "
+        "The rest waits for your reply.",
+        SERIOUS,
+        SURE,
     ),
     Autofix.ALL: AutofixInfo(
-        "Everything it is sure about", "Anything it doubts waits for your reply.", 0, 85
+        "Everything it is sure about",
+        f"At least {SURE}% confidence, whatever the severity. The rest waits for your reply.",
+        0,
+        SURE,
     ),
 }
 

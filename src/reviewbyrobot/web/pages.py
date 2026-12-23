@@ -19,6 +19,7 @@ from reviewbyrobot.db.models import ReviewRow, utcnow
 from reviewbyrobot.domain import RepoInfo, RepoRef
 from reviewbyrobot.environment import Environments
 from reviewbyrobot.findings import Findings
+from reviewbyrobot.fixes import MAX_ROUNDS
 from reviewbyrobot.onboarding import Onboarding
 from reviewbyrobot.plugin_settings import PluginSettings, SettingsError
 from reviewbyrobot.plugins.interfaces import Forge, PluginError
@@ -217,6 +218,7 @@ class SettingsPages:
             all_kinds=KINDS,
             all_pickiness=PICKINESS,
             all_autofix=AUTOFIX,
+            max_rounds=MAX_ROUNDS,
             error=error,
             **context,
         )

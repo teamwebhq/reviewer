@@ -20,15 +20,31 @@ It never force-pushes, and it can't push to a pull request from a fork.
 
 ## Fixes without being asked
 
-This is off until you switch it on, under **Defaults** or for one repository.
+You choose whether it may fix problems in people's changes by itself, under **Defaults** or for one repository. This is off until you switch it on. What it gets wrong in its [own commits](#it-reviews-its-own-commits) it always corrects, whatever you choose.
 
 | Choice | It fixes by itself |
 |---|---|
 | Never (default) | nothing |
-| Serious problems it is sure about | findings with a severity of 60 or more |
-| Everything it is sure about | findings of any severity |
+| Serious problems it is sure about | findings with at least 85% confidence and a severity of 60 or more |
+| Everything it is sure about | findings with at least 85% confidence, whatever the severity |
 
-"Sure" means a confidence of 85 or more. If there is more than one sensible way to fix something, it asks you instead. It stops after 20 automatic fixes on a pull request.
+If there is more than one sensible way to fix something, it asks you instead. It makes at most 10 of these fixes after one review, and 20 on one pull request.
+
+### Where confidence and severity come from
+
+The AI model that does the review gives each finding both scores, from 0 to 100. You see them under its comment.
+
+- **Confidence** is how sure it is that the problem is real, after reading the code around it and running a command where that can settle a doubt. It is the model's own judgement, not a measured success rate: 85% doesn't mean that it is right 85 times out of 100. So before it fixes something that nobody asked for, it checks again that the problem is real.
+- **Severity** is how much it matters. It is told to use 90 for data loss or a security hole, 60 for what users will notice, 30 for what is worth fixing before merging, and 10 for a nitpick.
+
+## Who does what next
+
+Each finding's comment ends with what happens now:
+
+- **I'm fixing this now.** It replies there when it is done. If it can't fix it, it says why, and that it is waiting for you.
+- **Waiting for you.** Reply "fix it", or say why it is fine.
+
+The review's summary counts both.
 
 ## Merge conflicts
 

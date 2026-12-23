@@ -27,6 +27,7 @@ from reviewbyrobot.domain import (
 )
 from reviewbyrobot.environment import Environments
 from reviewbyrobot.findings import DISMISSED, OPEN, Findings
+from reviewbyrobot.fixes import plan
 from reviewbyrobot.plugin_settings import PluginSettings
 from reviewbyrobot.plugins.interfaces import PluginError
 from reviewbyrobot.plugins.loader import Plugins
@@ -43,7 +44,6 @@ from reviewbyrobot.workspace import WORKDIR
 
 log = logging.getLogger(__name__)
 MAX_LOOKS = 3
-HOW_TO_REPLY = "<sub>Reply to a comment to ask about it, dismiss it, or have me fix it.</sub>"
 
 
 @dataclass(frozen=True)
@@ -350,9 +350,15 @@ class Reviewer:
                 reported,
             )
         findings.sort(key=lambda f: (-f.severity, -f.confidence))
+        # Decided before anything is posted, so that the comments can say it.
+        state = await self._findings.state(pr.ref)
+        steps = plan(findings, policy, state, pr, own_work=since is not None)
+        if steps.stopped:
+            await self._reports.log(pr.ref, steps.stopped)
+        findings = [f.model_copy(update={"next_step": steps.on(f)}) for f in findings]
         summary = output.summary
         if findings:
-            summary += f"\n\n{HOW_TO_REPLY}"
+            summary += f"\n\n{steps.summary(len(findings))}"
         comments = {}
         if findings or not since:  # that our own work is fine is no news
             comments = await self._plugins.forge.post_review(pr, summary, findings)
@@ -371,7 +377,8 @@ class Reviewer:
             created_at=utcnow(),
             findings=[
                 FindingRow(
-                    **f.model_dump(),
+                    **f.model_dump(exclude={"next_step"}),
+                    promised=f.id in steps.fixing,
                     comment_id=comments[f.id].id if f.id in comments else None,
                     thread_id=thread.id
                     if f.id in comments and (thread := comments[f.id].thread)

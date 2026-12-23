@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from reviewbyrobot.asked import Asked
-from reviewbyrobot.db.models import FindingRow, ReviewRow
+from reviewbyrobot.db.models import FindingRow, PullRequestRow
 from reviewbyrobot.domain import (
     AgentTask,
     AgentTaskKind,
     CommentRef,
+    Finding,
     Patch,
     PullRequest,
     PullRequestRef,
@@ -38,6 +41,8 @@ MAX_AT_ONCE = 10
 MAX_AUTOMATIC_PER_PR = 20
 # When repairs of our own changes keep needing repairs, a person should look.
 MAX_ROUNDS = 3
+
+NOT_FIXED = "**I haven't changed anything for this, so it's waiting for you now.**"
 
 
 class AgentFailed(Exception):
@@ -254,6 +259,73 @@ def cannot_push(pr: PullRequest) -> str | None:
     return "it comes from a fork" if pr.is_fork else None
 
 
+@dataclass(frozen=True)
+class NextSteps:
+    """What happens to a review's findings: which we fix now, and who has to act on the rest."""
+
+    fixing: frozenset[str]  # ids
+    cannot: str = ""  # why we can't fix anything here, even if asked
+    stopped: str = ""  # why we leave alone what the settings would have us fix
+
+    def on(self, finding: Finding) -> str:
+        if finding.id in self.fixing:
+            return "**I'm fixing this now.** I'll reply here when I'm done."
+        if self.cannot:
+            return "**Waiting for you.** Fix it, or reply and tell me why it's fine."
+        return "**Waiting for you.** Reply \"fix it\" and I'll do it, or tell me why it's fine."
+
+    def summary(self, total: int) -> str:
+        fixing = len(self.fixing)
+        waiting = total - fixing
+        if not waiting:
+            text = "I'm fixing this now." if total == 1 else f"I'm fixing all {total} of these now."
+        elif fixing:
+            text = f"I'm fixing {fixing} of these now. "
+            text += (
+                "The other one is waiting for you."
+                if waiting == 1
+                else f"The other {waiting} are waiting for you."
+            )
+        else:
+            text = "This is waiting" if total == 1 else f"These {total} are waiting"
+            text += " for you."
+        if self.stopped:
+            text += f" {self.stopped}."
+        if self.cannot:
+            return f"{text} I can't push fixes to this pull request, because {self.cannot}."
+        hint = "Reply to a comment to ask about it, dismiss it, or have me fix it."
+        if waiting:
+            hint += " Or comment `/reviewer fix` to have me fix everything that is open."
+        return f"{text}\n\n<sub>{hint}</sub>"
+
+
+def plan(
+    findings: Sequence[Finding],
+    policy: Policy,
+    state: PullRequestRow,
+    pr: PullRequest,
+    *,
+    own_work: bool,
+) -> NextSteps:
+    """What to fix without being asked. What we got wrong in our own changes is ours to sort
+    out, however sure we are and whatever the settings say about other people's code: fixing
+    starts with checking whether the problem is real. `findings` are the most serious first."""
+    if problem := cannot_push(pr):
+        return NextSteps(frozenset(), cannot=problem)
+    chosen = [f.id for f in findings if own_work or policy.fixes(f.severity, f.confidence)]
+    if chosen and own_work and state.own_rounds >= MAX_ROUNDS:
+        what = f"I stopped after {MAX_ROUNDS} rounds of fixing my own changes"
+        return NextSteps(frozenset(), stopped=what)
+    left = max(0, MAX_AUTOMATIC_PER_PR - state.automatic_fixes)
+    stopped = ""
+    if len(chosen) > left:
+        stopped = f"I make at most {MAX_AUTOMATIC_PER_PR} fixes without being asked on one "
+        stopped += "pull request"
+    elif len(chosen) > MAX_AT_ONCE:
+        stopped = f"I fix at most {MAX_AT_ONCE} at once"
+    return NextSteps(frozenset(chosen[: min(left, MAX_AT_ONCE)]), stopped=stopped)
+
+
 def comment_of(pr: PullRequestRef, finding: FindingRow) -> CommentRef | None:
     if finding.comment_id is None:
         return None
@@ -303,28 +375,16 @@ class Fixer:
         self._reports = Reports(sessions)
         self._settings = ReviewSettingsStore(sessions)
 
-    async def automatic(self, review: ReviewRow, ref: PullRequestRef) -> list[str]:
-        """The ids of the review's findings to fix without being asked. What we got wrong in
-        our own changes is ours to sort out, however sure we are and whatever the settings say
-        about other people's code: fixing starts with checking whether the problem is real."""
-        policy = await self._settings.policy(ref.repo)
-        state = await self._findings.state(ref)
-        chosen = [
-            f.id
-            for f in review.findings
-            if policy.fixes(f.severity, f.confidence) or review.own_work
-        ]
-        if chosen and state.own_rounds >= MAX_ROUNDS:
-            what = f"Stopped after {MAX_ROUNDS} rounds of fixes in a row; the rest needs a person"
-            await self._reports.log(ref, what)
-            return []
-        return chosen
+    async def promised(self, ref: PullRequestRef) -> list[str]:
+        """The ids of the findings whose comments say that we are fixing them."""
+        return [f.id for f in await self._findings.of(ref) if f.promised]
 
     async def fix(
         self, ref: PullRequestRef, ids: list[str] | None, asked: Asked | None = None
     ) -> None:
         """Fix the findings with these ids, or every open one. Whoever asked hears what came of
-        it. If nobody did, only the findings' own threads do."""
+        it. If nobody did, the findings' own threads do, also if nothing came of it: their
+        comments say that we are fixing them."""
         try:
             said = await self._fix(ref, ids, asked)
         except Exception:
@@ -333,7 +393,18 @@ class Fixer:
         if asked:
             await asked.answer(self._plugins.forge, ref, said)
         else:
+            await self._give_up(ref, ids or [], said)
             log.info("automatic fixes on %s#%s: %s", ref.repo.full_name, ref.number, said)
+
+    async def _give_up(self, ref: PullRequestRef, ids: list[str], why: str) -> None:
+        """Take back what we said about those of these that nobody has heard about since."""
+        for finding in await self._findings.of(ref):
+            if finding.id not in ids or not finding.promised:
+                continue
+            await self._findings.settle_promise(finding)
+            if finding.status == OPEN:
+                await self._reports.log(ref, f"Couldn't fix: {finding.title}. {why}")
+                await self._say(ref, finding, f"{why}\n\n{NOT_FIXED}")
 
     async def _select(
         self, ref: PullRequestRef, ids: list[str] | None, asked: Asked | None
@@ -347,7 +418,7 @@ class Fixer:
         elif asked:  # by name, so it doesn't matter if someone had dismissed it
             chosen = [f for f in found + await self._findings.asked_for(ref) if f.id in ids]
         else:
-            chosen = [f for f in found if f.id in ids and f.status == OPEN]
+            chosen = [f for f in found if f.id in ids and f.promised and f.status == OPEN]
             done = (await self._findings.state(ref)).automatic_fixes
             most = max(0, min(MAX_AT_ONCE, MAX_AUTOMATIC_PER_PR - done))
         return chosen[:most], chosen[most:]
@@ -404,6 +475,11 @@ class Fixer:
                 return f"I couldn't push the fixes: {exc}."
             shas = [c.sha for c in commits]
             await self._report(pr, results, shas, unprompted=asked is None)
+            if asked is None:
+                gone_wrong = "I couldn't fix this. The reviewer's log says why."
+                await self._give_up(ref, [f.id for f in failed], gone_wrong)
+                limit = "That is as many fixes as I make without being asked."
+                await self._give_up(ref, [f.id for f in waiting], limit)
             return outcome(results, shas, failed, before, waiting)
         return "The branch keeps moving while I work on it. Ask again when it has settled."
 
@@ -443,6 +519,12 @@ class Fixer:
             did = f"Fixed in {sha[:7]}" if sha else "Tried to fix, but pushed nothing"
             did = "Checked again, and it is no problem" if settled else did
             await self._reports.log(pr.ref, f"{did}: {finding.title}. {app_note(fix)}".strip())
+            await self._findings.settle_promise(finding)
+            # Someone who asked hears about it. Otherwise the last word was that we fix it.
+            left = unprompted and not sha and not settled
+            if left:
+                note = f"{fix.explanation}\n\n{NOT_FIXED}"
+                fix = fix.model_copy(update={"explanation": note})
             await self.answer(pr.ref, finding, fix, sha, settled=settled)
 
     async def answer(
@@ -454,15 +536,20 @@ class Fixer:
         *,
         settled: bool,
     ) -> None:
+        text = f"Fixed in {sha}. {fix.explanation}" if sha else fix.explanation
+        await self._say(ref, finding, text, resolve=bool(sha or settled))
+
+    async def _say(
+        self, ref: PullRequestRef, finding: FindingRow, text: str, *, resolve: bool = False
+    ) -> None:
         comment = comment_of(ref, finding)
         if comment is None:
             return
-        text = f"Fixed in {sha}. {fix.explanation}" if sha else fix.explanation
         if comment.thread is None:  # it lands among the pull request's other comments
             text = f"**{finding.title}**\n\n{text}"
         try:
             await self._plugins.forge.reply(comment, text)
-            if (sha or settled) and comment.thread:
+            if resolve and comment.thread:
                 await self._plugins.forge.resolve_thread(comment.thread)
         except PluginError as exc:
             log.warning("could not report on finding %s: %s", finding.id, exc)

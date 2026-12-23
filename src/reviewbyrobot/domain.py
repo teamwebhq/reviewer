@@ -146,6 +146,7 @@ class Finding(_Model):
     title: str
     body: str
     proposed_fix: str | None = None
+    next_step: str = ""  # who does something about it now, for the end of the comment
 
 
 # --- Sandbox -----------------------------------------------------------------------------

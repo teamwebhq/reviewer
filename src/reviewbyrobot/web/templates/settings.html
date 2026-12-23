@@ -68,7 +68,10 @@
 
 <section id="changes" class="columns">
 <fieldset><legend>Fix without being asked</legend>
-<p class="muted">One commit per finding, pushed to the pull request's branch.</p>
+<p class="muted">Whether it may fix problems in people's changes by itself: one commit per finding, pushed to
+the pull request's branch. Each comment says whether it is fixing the problem or waiting for you.</p>
+<p class="muted"><strong>Its own commits are different.</strong> It always reviews what it pushed, and corrects its own
+mistakes, whatever you choose here. After {{ max_rounds }} rounds in a row it stops and leaves the rest to you.</p>
 <div class="options">
 {% if is_repo %}
 <label class="choice"><input type="radio" name="autofix" value=""{% if not own.autofix %} checked{% endif %}>
@@ -79,6 +82,16 @@
 <span>{{ level.label }}<small>{{ level.description }}</small></span></label>
 {% endfor %}
 </div>
+<details><summary class="muted">Where confidence and severity come from</summary>
+<p class="muted">The AI model that does the review gives both scores to each finding, from 0 to 100. You see them under
+its comment.</p>
+<p class="muted"><strong>Confidence</strong> is how sure it is that the problem is real, after reading the code around it and
+running a command where that can settle a doubt. It is the model's own judgement, not a measured success rate:
+85% doesn't mean that it is right 85 times out of 100. So before it fixes something that nobody asked for, it
+checks again that the problem is real.</p>
+<p class="muted"><strong>Severity</strong> is how much it matters. It is told to use 90 for data loss or a security hole, 60 for
+what users will notice, 30 for what is worth fixing before merging, and 10 for a nitpick.</p>
+</details>
 </fieldset>
 
 <fieldset><legend>Resolve merge conflicts</legend>

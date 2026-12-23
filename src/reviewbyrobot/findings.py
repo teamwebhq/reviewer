@@ -139,7 +139,7 @@ class Findings:
             status = CheckStatus(state=CheckState.PENDING, title="My own changes need a review")
             await forge.set_status(head, status)
 
-    async def _set(self, finding: FindingRow, **values: str | None) -> None:
+    async def _set(self, finding: FindingRow, **values: Any) -> None:
         async with self._sessions.begin() as session:
             await session.execute(
                 update(FindingRow).where(FindingRow.id == finding.id).values(**values)
@@ -150,6 +150,9 @@ class Findings:
 
     async def mark_fixed(self, finding: FindingRow, sha: str) -> None:
         await self._set(finding, status=FIXED, fixed_in=sha, dismissed_because=None)
+
+    async def settle_promise(self, finding: FindingRow) -> None:
+        await self._set(finding, promised=False)
 
     async def on_own_work(self, finding: FindingRow) -> bool:
         async with self._sessions() as session:

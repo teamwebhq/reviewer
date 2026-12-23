@@ -316,7 +316,7 @@ class FakeForge:
         refs = {}
         for finding in findings:
             ref = self._comment_ref(pr.ref, threaded=True)
-            self.comments.append((ref, finding.body))
+            self.comments.append((ref, f"{finding.body}\n\n{finding.next_step}".strip()))
             refs[finding.id] = ref
         return refs
 

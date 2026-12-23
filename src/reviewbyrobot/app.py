@@ -118,11 +118,10 @@ def register_handlers(
         ref = PullRequestRef.model_validate(payload["pr"])
         if await settings.enabled(ref.repo):  # it may have been switched off since
             review = await reviewer.review(ref, force=payload["force"])
-            if review is None:
-                return
-            if ids := await fixer.automatic(review, ref):
+            # Also without a new review: an earlier attempt may have stopped right after posting.
+            if ids := await fixer.promised(ref):
                 await commands.fix(ref, None, ids)
-            if review.own_work:
+            if review is None or review.own_work:
                 return  # the report's explanation still holds
             if not await commands.explain(ref):
                 await explainer.share(ref)  # the review is all the report will have

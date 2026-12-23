@@ -96,6 +96,8 @@ def finding_body(finding: Finding, note: str = "") -> str:
     parts = [f"**{finding.title}**", finding.body]
     if finding.proposed_fix:
         parts.append(f"**Suggested fix:** {finding.proposed_fix}")
+    if finding.next_step:
+        parts.append(finding.next_step)
     parts.append(
         f"<sub>{finding.category} · severity {finding.severity} · "
         f"confidence {finding.confidence}</sub>"
