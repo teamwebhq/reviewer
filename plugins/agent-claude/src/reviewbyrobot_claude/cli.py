@@ -9,6 +9,7 @@ from typing import Any
 from reviewbyrobot.domain import AgentResult, AgentUsage, Skill
 
 MAX_TRANSCRIPT = 2_000_000
+MAX_STEP = 300
 
 REVIEW_TOOLS = ("Read", "Grep", "Glob", "Bash", "Skill")
 EDIT_TOOLS = ("Edit", "Write")
@@ -56,6 +57,39 @@ def environment(oauth_token: str, api_key: str, config_dir: str) -> dict[str, st
     else:
         env["ANTHROPIC_API_KEY"] = api_key
     return env
+
+
+def _shorten(text: str) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= MAX_STEP else f"{text[: MAX_STEP - 1]}…"
+
+
+def steps(output: str) -> list[str]:
+    """What a run has done so far, from (the end of) its stream-json output."""
+    found = []
+    for line in output.splitlines():
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue  # the first and last line may be cut off
+        if not isinstance(message, dict) or message.get("type") != "assistant":
+            continue
+        for part in (message.get("message") or {}).get("content") or []:
+            given = part.get("input") or {}
+            match part.get("type"), part.get("name"):
+                case "text", _:
+                    step = part.get("text") or ""
+                case "tool_use", "Bash":
+                    step = f"$ {given.get('command') or ''}"
+                case "tool_use", ("Read" | "Edit" | "Write") as name:
+                    step = f"{name} {given.get('file_path') or ''}"
+                case "tool_use", ("Grep" | "Glob") as name:
+                    step = f"{name} {given.get('pattern') or ''}"
+                case _:
+                    continue
+            if step.strip(" $"):
+                found.append(_shorten(step))
+    return found
 
 
 def _main_model(usage: dict[str, Any]) -> str | None:

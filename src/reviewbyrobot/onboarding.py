@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from reviewbyrobot.db.models import Job, utcnow
 from reviewbyrobot.domain import (
     AgentTask,
     AgentTaskKind,
@@ -22,15 +25,20 @@ from reviewbyrobot.domain import (
 from reviewbyrobot.environment import SETUP_TIMEOUT_S, TEST_TIMEOUT_S, App, Environments, tail
 from reviewbyrobot.jobs import JobQueue
 from reviewbyrobot.plugin_settings import PluginSettings
-from reviewbyrobot.plugins.interfaces import PluginError
+from reviewbyrobot.plugins.interfaces import PluginError, Watchable
 from reviewbyrobot.plugins.loader import Plugins
 from reviewbyrobot.repo_config import FILE, InvalidConfig, parse
 from reviewbyrobot.screenshots import take
-from reviewbyrobot.workspace import IDENTITY, WORKDIR
+from reviewbyrobot.variables import redact
+from reviewbyrobot.workspace import IDENTITY, WORKDIR, Workspace
 
 log = logging.getLogger(__name__)
 JOB = "init"
 WORKING, PROPOSED, FAILED = "working", "proposed", "failed"
+STOPPING, STOPPED = "stopping", "stopped"
+WATCH_S = 10.0  # how often to look at what it is doing, and whether it has to stop
+LOOK_TIMEOUT_S = 60
+MAX_STEPS = 15
 TRIES = 3
 AGENT_TIMEOUT_S = 5400  # it has to build the app, too
 
@@ -151,6 +159,39 @@ class CannotDraft(Exception):
     """With a reason for people."""
 
 
+class Stopped(Exception):
+    """Somebody pressed the button."""
+
+
+@dataclass
+class Progress:
+    """What the page shows while this is going on."""
+
+    phase: str = "Starting a machine"
+    steps: list[str] = field(default_factory=list)  # the latest
+    tried: list[str] = field(default_factory=list)  # what went wrong in each try so far
+    agent_in: Workspace | None = None  # where to look for what the agent is doing
+
+    def begin(self, phase: str, agent_in: Workspace | None = None) -> None:
+        self.phase, self.steps, self.agent_in = phase, [], agent_in
+
+    def command(self, command: str) -> None:
+        self.steps = [*self.steps, f"$ {command}"][-MAX_STEPS:]
+
+    async def look(self) -> None:
+        space = self.agent_in
+        if space is None or not isinstance(space.plugins.agent, Watchable):
+            return
+        try:
+            async with asyncio.timeout(LOOK_TIMEOUT_S):
+                steps = await space.plugins.agent.activity(space.plugins.sandbox, space.sandbox)
+        except (PluginError, TimeoutError) as exc:
+            log.info("could not see what the agent is doing: %s", exc)
+            return
+        if steps and space is self.agent_in:
+            self.steps = redact(steps, space.variables)[-MAX_STEPS:]
+
+
 def _seconds(since: float) -> str:
     return f"{round(time.monotonic() - since)} seconds"
 
@@ -165,11 +206,31 @@ class Onboarding:
     ) -> None:
         self._plugins = plugins
         self._environments = Environments(sessions, plugins, saved)
+        self._sessions = sessions
         self._queue = JobQueue(sessions)  # only to add to it
         self._public_url = (public_url or "").rstrip("/")
 
+    @staticmethod
+    def _key(repo: RepoRef) -> str:
+        return f"{JOB}:{repo.forge}:{repo.full_name}".lower()
+
+    async def stop(self, repo: RepoRef) -> None:
+        """Have it stop. The job notices by itself, which takes a few seconds."""
+        draft = (await self._environments.row(repo)).draft or {}
+        if draft.get("state") not in (WORKING, STOPPING):
+            return
+        async with self._sessions() as session:
+            job = select(Job.id).where(
+                Job.kind == JOB,
+                Job.concurrency_key == self._key(repo),
+                Job.status.in_(["queued", "running"]),
+            )
+            going = await session.scalar(job.limit(1)) is not None
+        state = STOPPING if going else STOPPED
+        await self._environments.update_draft(repo, draft["state"], {**draft, "state": state})
+
     async def begin(self, repo: RepoRef, asked_on: PullRequestRef | None = None) -> None:
-        key = f"{JOB}:{repo.forge}:{repo.full_name}".lower()
+        key = self._key(repo)
         payload = {
             "repo": repo.model_dump(mode="json"),
             "asked_on": asked_on.model_dump(mode="json") if asked_on else None,
@@ -180,8 +241,10 @@ class Onboarding:
     async def run(self, repo: RepoRef, asked_on: PullRequestRef | None) -> None:
         url = None
         try:
-            url, text = await self._propose(repo)
+            url, text = await self._watched(repo)
             state = PROPOSED
+        except Stopped:
+            state, text = STOPPED, "Somebody stopped me."
         except CannotDraft as exc:
             state, text = FAILED, str(exc)
         except Exception:
@@ -193,7 +256,35 @@ class Onboarding:
             said = f"I proposed a `{FILE}`: {url}" if url else f"No `{FILE}` yet. {text}"
             await self._plugins.forge.comment(asked_on, said)
 
-    async def _propose(self, repo: RepoRef) -> tuple[str, str]:
+    async def _watched(self, repo: RepoRef) -> tuple[str, str]:
+        """Do it, and meanwhile keep the page up to date and see whether to stop."""
+        progress, started = Progress(), utcnow().isoformat()
+
+        async def show() -> None:
+            draft = {
+                "state": WORKING,
+                "started": started,
+                "seen": utcnow().isoformat(),
+                "phase": progress.phase,
+                "steps": progress.steps,
+                "tried": progress.tried,
+            }
+            if not await self._environments.update_draft(repo, WORKING, draft):
+                raise Stopped
+
+        await show()
+        work = asyncio.create_task(self._propose(repo, progress))
+        try:
+            while not (await asyncio.wait({work}, timeout=WATCH_S))[0]:
+                await progress.look()
+                await show()
+            return work.result()
+        finally:  # also when the reviewer itself shuts down
+            if not work.done():
+                work.cancel()
+                await asyncio.gather(work, return_exceptions=True)
+
+    async def _propose(self, repo: RepoRef, progress: Progress) -> tuple[str, str]:
         """Returns the address of the pull request, and what to say about it."""
         tip = await self._plugins.forge.default_branch(repo)
         # Workspaces are made for pull requests. This one would change nothing.
@@ -210,7 +301,8 @@ class Onboarding:
             code, _ = await app.space.attempt(f"test ! -e {FILE}")
             if code != 0:
                 raise CannotDraft(f"`{tip.name}` has a `{FILE}` already.")
-            draft, trial = await self._write(app, pr)
+            draft, trial = await self._write(app, pr, progress)
+            progress.begin("Opening a pull request")
             patch = await self._patch(app, tip)
         ref = await self._plugins.forge.propose(
             tip,
@@ -222,11 +314,13 @@ class Onboarding:
         url = (await self._plugins.forge.get_pull_request(ref)).url or f"#{ref.number}"
         return url, draft.explanation
 
-    async def _write(self, app: App, pr: PullRequest) -> tuple[Draft, Trial]:
+    async def _write(self, app: App, pr: PullRequest, progress: Progress) -> tuple[Draft, Trial]:
         """Have the agent write the file, and run it ourselves on a machine that the agent hasn't
         touched, until it works or the agent has nothing left to change."""
         again, before, tries, trial = "", "", 0, Trial()
         while True:
+            what = "repairing" if tries else "writing"
+            progress.begin(f"Try {tries + 1} of {TRIES}: the agent is {what} the file", app.space)
             draft = await self._ask(app, PROMPT + app.about_variables() + again)
             if not draft.written:
                 raise CannotDraft(draft.explanation)
@@ -236,7 +330,10 @@ class Onboarding:
                 raise CannotDraft("The agent said that it wrote the file, but didn't.") from None
             if text != before:
                 tries += 1
-                trial = await self._try(pr, text)
+                progress.begin(f"Try {tries} of {TRIES}: running the file on a fresh machine")
+                trial = await self._try(pr, text, progress)
+                if trial.problem:
+                    progress.tried.append(trial.problem)
                 log.info("%s: try %d: %s", pr.ref.repo.full_name, tries, trial.problem or "works")
             if not trial.problem or text == before or tries == TRIES:
                 break
@@ -264,7 +361,7 @@ class Onboarding:
         except ValidationError as exc:
             raise PluginError(f"the agent's answer doesn't fit the schema: {exc}") from exc
 
-    async def _try(self, pr: PullRequest, text: str) -> Trial:
+    async def _try(self, pr: PullRequest, text: str, progress: Progress) -> Trial:
         trial = Trial()
         try:
             config = parse(text)
@@ -276,6 +373,7 @@ class Onboarding:
             trial.problem = "The file has no setup, start or test commands."
             return trial
         async with self._environments.blank(pr, config) as app:
+            app.on_command = progress.command
             await app.space.write_file(f"{WORKDIR}/{FILE}", text.encode())
             began = time.monotonic()
             ready = await app.set_up()
@@ -295,6 +393,7 @@ class Onboarding:
                 trial.works.append("The start commands succeed.")
             await self._try_pages(app, trial)
             if env.test:
+                progress.command(env.test)
                 code, output = await app.space.attempt(env.test, timeout_s=TEST_TIMEOUT_S)
                 if code == 0:
                     trial.works.append("The tests pass.")

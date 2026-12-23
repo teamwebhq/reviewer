@@ -202,6 +202,7 @@ class SettingsPages:
             is_repo=True,
             learned=await self._findings.lessons(repo),
             app=await self._environments.row(repo),
+            at=datetime.fromisoformat,
             variables=await self._variables.saved(repo),
             ago=ago,
             saved="saved" in request.query_params,
@@ -249,6 +250,9 @@ class SettingsPages:
             return RedirectResponse(f"{self._repo_url(repo)}#app", 303)
         if "init" in form:
             await self._onboarding.begin(repo)
+            return RedirectResponse(f"{self._repo_url(repo)}#app", 303)
+        if "stop_init" in form:
+            await self._onboarding.stop(repo)
             return RedirectResponse(f"{self._repo_url(repo)}#app", 303)
         if "remove_variable" in form:
             await self._variables.remove(repo, form["remove_variable"][0])

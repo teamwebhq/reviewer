@@ -250,6 +250,16 @@ class Agent(Plugin, Protocol):
 
 
 @runtime_checkable
+class Watchable(Protocol):
+    """Implemented by agents that can tell what they are doing while a task runs."""
+
+    async def activity(self, sandboxes: SandboxProvider, sandbox: Sandbox) -> list[str]:
+        """The latest steps of the task that runs in this sandbox, oldest first, in a short line
+        each. Without our own credentials. Empty if there is nothing to tell."""
+        ...
+
+
+@runtime_checkable
 class ArtifactStore(Plugin, Protocol):
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
 

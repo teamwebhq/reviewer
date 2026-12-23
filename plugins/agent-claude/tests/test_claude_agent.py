@@ -166,3 +166,21 @@ def test_parse_ignores_noise() -> None:
     good = json.dumps({"type": "result", "structured_output": {"answer": "x"}})
     result = parse(f'warning\n[1]\n{good}\n{{"type": "resu', exit_code=0)
     assert result.ok and result.output == {"answer": "x"}
+
+
+async def test_tells_what_it_is_doing(agent: ClaudeAgent, provider, sandbox: Sandbox) -> None:
+    assert await agent.activity(provider, sandbox) == []
+    said = [
+        {"type": "text", "text": "I start\nthe database."},
+        {"type": "tool_use", "name": "Bash", "input": {"command": f"login {TOKEN}"}},
+        {"type": "tool_use", "name": "Read", "input": {"file_path": "a.py"}},
+        {"type": "tool_use", "name": "StructuredOutput", "input": {"answer": 1}},
+        {"type": "tool_use", "name": "Bash", "input": {"command": "x" * 999}},
+    ]
+    lines = [{"type": "assistant", "message": {"content": [part]}} for part in said]
+    lines.insert(1, {"type": "user", "message": {"content": "a long log"}})
+    text = "\n".join(json.dumps(line, separators=(",", ":")) for line in lines)
+    await provider.write_file(sandbox, ".agent/one/output", f'{text}\n{{"type":"assis'.encode())
+    steps = await agent.activity(provider, sandbox)
+    assert steps[:3] == ["I start the database.", "$ login [redacted]", "Read a.py"]
+    assert len(steps) == 4 and len(steps[3]) == 300

@@ -11,12 +11,14 @@ import logging
 import shlex
 import time
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
+from typing import Any
 from uuid import uuid4
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from reviewbyrobot.db.models import EnvironmentRow, utcnow
@@ -68,6 +70,7 @@ class App:
     running: bool = False
     set_up_failed: bool = False
     tests_note: str = ""  # how the last tests went, for people
+    on_command: Callable[[str], None] | None = None  # hears of each before it runs
     _passes: dict[str, bool] = field(default_factory=dict)  # test results by commit
 
     @property
@@ -82,6 +85,8 @@ class App:
         """Run commands in the checkout until one fails. Returns the one that did."""
         for command in commands:
             started = time.monotonic()
+            if self.on_command:
+                self.on_command(command)
             code, self.output = await self.space.attempt(command, timeout_s=timeout_s)
             log.info("%s: exit %s in %.0fs", command[:80], code, time.monotonic() - started)
             if code != 0:
@@ -253,6 +258,20 @@ class Environments:
         self, repo: RepoRef, state: str, text: str = "", url: str | None = None
     ) -> None:
         await self._update(repo, draft={"state": state, "text": text, "url": url})
+
+    async def update_draft(self, repo: RepoRef, state: str, draft: dict[str, Any]) -> bool:
+        """Replace the draft, but only while it is in this state. Returns whether it was."""
+        async with self._sessions.begin() as session:
+            result = await session.execute(
+                update(EnvironmentRow)
+                .where(
+                    EnvironmentRow.forge == repo.forge,
+                    EnvironmentRow.repo == repo.full_name.lower(),
+                    EnvironmentRow.draft["state"].as_string() == state,
+                )
+                .values(draft=draft)
+            )
+        return bool(result.rowcount)
 
     async def build_again(self, repo: RepoRef) -> None:
         """Have the next pull request replace the snapshot. It stays in use until then."""

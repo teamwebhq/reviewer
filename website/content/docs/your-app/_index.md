@@ -29,7 +29,11 @@ Or open the repository in the reviewer, and press **Write the file for me** unde
 
 ### Wait
 
-The agent works out how your app runs and writes the file. The reviewer then tries it on a fresh machine. This can take half an hour.
+The agent works out how your app runs and writes the file. The reviewer then tries it on a fresh machine, and has the agent repair what goes wrong, up to three times. A simple app takes about half an hour, a complicated one can take several hours.
+
+**Running the app** on the repository's page shows what it is doing and what went wrong so far. Press **Stop** there if you would rather write the file yourself.
+
+The agent only has what is in the repository and the [variables](variables/) you gave it. If your app needs something else, such as a database dump, write the file yourself.
 
 ### Merge the pull request
 

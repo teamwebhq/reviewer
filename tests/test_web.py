@@ -139,7 +139,11 @@ def test_switch_on_its_own_page(client: TestClient) -> None:
 def test_asks_for_a_reviewer_yml(client: TestClient) -> None:
     assert "Write the file for me" in client.get(URL).text
     client.post(URL, data={"init": "1", "stay": "1"})
-    assert "The agent is writing the file" in client.get(URL).text
+    page = client.get(URL).text
+    assert "Waiting for its turn" in page and 'name="stop_init"' in page
+    client.post(URL, data={"stop_init": "1", "stay": "1"})
+    page = client.get(URL).text
+    assert "Stopping" in page and 'name="stop_init"' not in page
 
 
 def test_a_session_outlives_a_restart_but_not_a_new_token(

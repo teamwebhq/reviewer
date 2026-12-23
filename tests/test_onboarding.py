@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import asyncio
+from dataclasses import replace
+
 import pytest
 
 import reviewbyrobot.onboarding as onboarding
 from reviewbyrobot.domain import AgentResult, Permission
 from reviewbyrobot.environment import Environments
 from reviewbyrobot.onboarding import TRIES, Onboarding
+from reviewbyrobot.plugins.interfaces import PluginError
 from reviewbyrobot.repo_config import parse
 from reviewbyrobot.screenshots import Shot
 from reviewbyrobot.workspace import execute
@@ -139,3 +143,76 @@ async def test_begins_once(app: App, plugins, forge: LocalForge, drafts) -> None
     while await app.queue.run_one():
         pass
     assert len(forge.proposals) == 1 and forge.comments == []
+
+
+async def draft_of(app: App) -> dict:
+    return (await Environments(app.sessions, None).row(REPO)).draft or {}  # type: ignore[arg-type]
+
+
+async def test_shows_what_it_is_doing_and_can_be_stopped(
+    app: App, plugins, forge: LocalForge, agent, monkeypatch
+) -> None:
+    monkeypatch.setattr(onboarding, "WATCH_S", 0.05)
+    looks = 0
+
+    async def run(sandboxes, sandbox, task) -> AgentResult:
+        await asyncio.sleep(30)
+        raise AssertionError("it was not stopped")
+
+    async def activity(sandboxes, sandbox) -> list[str]:
+        nonlocal looks
+        looks += 1
+        if looks == 1:
+            raise PluginError("not now")  # which is no reason to give up
+        return ["$ docker compose build", "$ login hunter2-hunter2"]
+
+    async def boot_with_secret(*args, **kwargs):
+        space = await boot(*args, **kwargs)
+        return replace(space, variables={"DB_PASSWORD": "hunter2-hunter2"})
+
+    boot = Environments._boot
+    monkeypatch.setattr(Environments, "_boot", boot_with_secret)
+    monkeypatch.setattr(agent, "run", run)
+    monkeypatch.setattr(agent, "activity", activity, raising=False)
+    setup = Onboarding(app.sessions, plugins)
+    await setup.begin(REPO)
+    job = asyncio.create_task(app.queue.run_one())
+    async with asyncio.timeout(8):
+        while not (draft := await draft_of(app)).get("steps"):  # noqa: ASYNC110
+            await asyncio.sleep(0.05)
+        assert draft["phase"] == "Try 1 of 3: the agent is writing the file"
+        assert draft["steps"] == ["$ docker compose build", "$ login [DB_PASSWORD]"]
+        await setup.stop(REPO)
+        await job
+    assert (await draft_of(app))["state"] == "stopped"
+    assert await plugins.sandbox.list(labels={}) == [] and forge.proposals == []
+
+
+async def test_stopped_before_it_begins(app: App, plugins, agent, drafts) -> None:
+    setup = Onboarding(app.sessions, plugins)
+    await setup.begin(REPO)
+    await setup.stop(REPO)
+    await app.queue.run_one()
+    assert (await draft_of(app))["state"] == "stopped" and agent.tasks == []
+
+
+async def test_nothing_left_to_stop(app: App, plugins) -> None:
+    setup = Onboarding(app.sessions, plugins)
+    await Environments(app.sessions, plugins).set_draft(REPO, "working")  # its job is gone
+    await setup.stop(REPO)
+    assert (await draft_of(app))["state"] == "stopped"
+
+
+async def test_remembers_what_went_wrong(app: App, forge, drafts, monkeypatch) -> None:
+    seen: list[dict] = []
+    update = Environments.update_draft
+
+    async def spy(self, repo, state, draft):
+        seen.append(draft)
+        return await update(self, repo, state, draft)
+
+    monkeypatch.setattr(Environments, "update_draft", spy)
+    monkeypatch.setattr(onboarding, "WATCH_S", 0.01)
+    drafts += [BAD_START, GOOD]
+    assert (await ask(app, forge))["state"] == "proposed"
+    assert any("failed" in problem for draft in seen for problem in draft["tried"])

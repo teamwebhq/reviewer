@@ -148,6 +148,20 @@ class ClaudeAgent:
         output, errors = await read("output"), await read("errors")
         return self._clean(cli.parse(output, exit_code=exit_code, stderr=stderr + errors))
 
+    async def activity(self, sandboxes: SandboxProvider, sandbox: Sandbox) -> list[str]:
+        # Only what the agent says and does. What its commands print can be very long.
+        command = (
+            "latest=$(ls -t .agent/*/output 2>/dev/null | head -n 1); "
+            '[ -z "$latest" ] || grep \'"type":"assistant"\' "$latest" | tail -n 30 | '
+            "tail -c 200000"
+        )
+        output = ""
+        async for event in sandboxes.exec(sandbox, command, timeout_s=30):
+            if event.kind == "stdout":
+                output += event.data
+        # Before a step is shortened, which could cut a credential in two.
+        return cli.steps(self._redact(output))
+
     async def complete(self, prompt: str, output_schema: dict[str, Any]) -> dict[str, Any]:
         self._require_credential()
         args = cli.arguments(output_schema, tools=(), model=self._model)
