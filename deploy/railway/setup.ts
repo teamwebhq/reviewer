@@ -2,7 +2,7 @@
 // running it again after an interruption is fine.
 
 import { spawn, spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { closeSync, openSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { styleText } from "node:util";
 import * as ask from "@clack/prompts";
@@ -279,6 +279,22 @@ async function connectSandboxes(web: WebUi, target: Install): Promise<void> {
   }
 }
 
+/**
+ * The terminal itself, opened for reading, for a program that reads from it. install.sh gives this
+ * script `</dev/tty`, and `claude`, built on Bun, fails on macOS when its input is that alias
+ * ("EINVAL: invalid argument, kqueue"), so it gets the device that the alias stands for.
+ */
+function terminal(): number | "inherit" {
+  const name = spawnSync("ps", ["-o", "tty=", "-p", String(process.pid)], { encoding: "utf8" })
+    .stdout?.trim();
+  if (!name || name.startsWith("?")) return "inherit";
+  try {
+    return openSync(`/dev/${name}`, "r");
+  } catch {
+    return "inherit";
+  }
+}
+
 async function connectClaude(web: WebUi): Promise<void> {
   if (unattended) return;
   const how = await choose("How do you want to pay for Claude?", [
@@ -290,7 +306,12 @@ async function connectClaude(web: WebUi): Promise<void> {
   if (how === "subscription") {
     const installed = spawnSync("claude", ["--version"], { stdio: "ignore" }).status === 0;
     if (installed && (await confirm("Run `claude setup-token` now? It opens your browser."))) {
-      spawnSync("claude", ["setup-token"], { stdio: "inherit" });
+      const input = terminal();
+      try {
+        spawnSync("claude", ["setup-token"], { stdio: [input, "inherit", "inherit"] });
+      } finally {
+        if (typeof input === "number") closeSync(input);
+      }
     } else {
       const get = installed ? "" : "Get Claude Code from https://code.claude.com, then run it.\n";
       ask.note(`${get}claude setup-token`, "Run this in another window");
