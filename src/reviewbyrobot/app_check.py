@@ -16,7 +16,7 @@ from reviewbyrobot.plugins.interfaces import PluginError
 from reviewbyrobot.plugins.loader import Plugins
 from reviewbyrobot.projections import Structure
 from reviewbyrobot.repo_config import Projections
-from reviewbyrobot.reports import ABOUT, APP, STRUCTURE, Reports, publish
+from reviewbyrobot.reports import APP, STRUCTURE, Reports, publish
 from reviewbyrobot.screenshots import FOLDER, Shot, take
 
 log = logging.getLogger(__name__)
@@ -115,13 +115,6 @@ class AppCheck:
                     else None,
                 }
             )
-        about = {
-            "title": pr.title,
-            "author": pr.author,
-            "url": pr.url,
-            "base_branch": pr.base_branch,
-            "head_branch": pr.head_branch,
-        }
         data = {
             "configured": app.env is not None,
             "running": app.running,
@@ -131,7 +124,6 @@ class AppCheck:
             "pages": pages,
         }
         structure = projections.compare(look.structure_before, look.structure_after)
-        await self._reports.put(pr, ABOUT, about)
         await self._reports.put(pr, APP, data)
         await self._reports.put(pr, STRUCTURE, {"projections": structure})
         if app.running:

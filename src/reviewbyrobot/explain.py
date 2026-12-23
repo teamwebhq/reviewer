@@ -268,6 +268,16 @@ def tried(section: ReportSectionRow, url: str | None) -> str:
     return text
 
 
+def report_comment(url: str, news: str = "") -> str:
+    """The comment with the report's address. `news` is how a later review is going."""
+    text = (
+        f"**[Read my report on this PR]({url})**\n\n"
+        "I've created an explainer for how this PR works and any issues I found. "
+        "I'll keep it updated as the PR changes."
+    )
+    return f"{text}\n\n{news}" if news else text
+
+
 class Explainer:
     def __init__(
         self,
@@ -322,12 +332,7 @@ class Explainer:
         if not self._public_url or (await self._findings.state(ref)).report_comment:
             return
         url = await self._reports.link(ref, self._public_url)
-        text = (
-            f"**[Read my report on this PR]({url})**\n\n"
-            "I've created an explainer for how this PR works and any issues I found. "
-            "I'll keep it updated as the PR changes."
-        )
-        await self._plugins.forge.comment(ref, text, sticky_key=REPORT_COMMENT)
+        await self._plugins.forge.comment(ref, report_comment(url), sticky_key=REPORT_COMMENT)
         await self._findings.update_state(ref, report_comment=True)
 
     async def explain(self, ref: PullRequestRef) -> None:

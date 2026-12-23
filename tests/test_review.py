@@ -29,6 +29,7 @@ from reviewbyrobot.review_settings import (
     ReviewSettingsStore,
 )
 from tests.conftest import FINDING, REF, REPO, LocalForge, WatchingAgent
+from tests.test_environment import commit
 
 
 async def test_review(
@@ -276,6 +277,12 @@ async def test_report_link_waits_for_the_report(
     await deliver("x")
     assert len(links()) == 1
     assert links()[0].startswith("**[Read my report on this PR](https://rbr.test/report/")
-    forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update={"head_sha": "y"})
+    commit(forge, "feature", more="1")
+    head = forge.pull_requests[REF].head_sha[:7]
     await deliver("y")
-    assert len(links()) == 1  # once, however often it is reviewed
+    # Not posted again, but edited, so that people can see how the new review is going.
+    refs = {ref.id for ref, body in forge.comments if f"{url}/report/" in body}
+    assert len(refs) == 1
+    _, running, done = links()
+    assert f"I'm reviewing this again**, now at `{head}`" in running
+    assert f"Last reviewed at `{head}`" in done

@@ -135,6 +135,7 @@ button:disabled { opacity: .55; cursor: default; }
 <h1>{{ about.title or "Pull request" }}</h1>
 {% if about.author %}<p class="muted">By {{ about.author }}, into {{ about.base_branch }}{% if latest %}. Reviewed at <code>{{ latest.head_sha[:7] }}</code>{% if latest.model %} by {{ latest.model }}{% endif %}{% endif %}</p>{% endif %}
 <p class="facts">
+{% if again %}<span class="tag busy">Reviewing again</span>{% endif %}
 {% if not latest %}<span class="tag">Review in progress</span>
 {% elif open_count %}<span class="tag open">{{ open_count }} open finding{{ "" if open_count == 1 else "s" }}</span>
 {% else %}<span class="tag fixed">{{ "No open findings" if findings else "Nothing found" }}</span>{% endif %}
@@ -144,6 +145,8 @@ button:disabled { opacity: .55; cursor: default; }
 </div>
 {% if for_agent and latest %}<div class="agent"><button class="change" type="button" data-copy>Copy for your coding agent</button><small>What to paste into Claude Code, Codex or another agent</small></div>{% endif %}
 </div>
+{% if again %}<p class="note" role="status"><span class="tag busy"></span>{% if newer %}There are new commits, up to <code>{{ newer[:7] }}</code>. {% endif %}I'm reviewing this pull request again. Until I'm done, the findings below are those from <code>{{ latest.head_sha[:7] }}</code>. This page keeps itself up to date.</p>
+{% elif newer %}<p class="note bad">There are new commits, up to <code>{{ newer[:7] }}</code>, but I couldn't review them. The findings below are those from <code>{{ latest.head_sha[:7] }}</code>.</p>{% endif %}
 {% if doing %}<p class="note" role="status"><span class="tag busy"></span>I'm still working on this report: {{ doing }}. It fills in as I go, and this page keeps itself up to date.</p>{% endif %}
 {% if fixing %}<p class="note" role="status">I'm working on {{ fixing | length }} fix{{ "" if fixing | length == 1 else "es" }}: {{ fixing[:3] | join("; ") }}{% if fixing | length > 3 %}; and more{% endif %}.</p>{% endif %}
 

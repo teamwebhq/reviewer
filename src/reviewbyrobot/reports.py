@@ -86,6 +86,18 @@ class Reports:
                 )
             )
 
+    async def introduce(self, pr: PullRequest) -> None:
+        """What the page says about the pull request itself, as of the commit being reviewed. Until
+        that review is finished, this is how the page knows that the last one is out of date."""
+        about = {
+            "title": pr.title,
+            "author": pr.author,
+            "url": pr.url,
+            "base_branch": pr.base_branch,
+            "head_branch": pr.head_branch,
+        }
+        await self.put(pr, ABOUT, about)
+
     async def sections(self, ref: PullRequestRef) -> dict[str, ReportSectionRow]:
         async with self._sessions() as session:
             query = select(ReportSectionRow).filter_by(**_key(ref))

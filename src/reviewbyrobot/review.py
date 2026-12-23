@@ -26,6 +26,7 @@ from reviewbyrobot.domain import (
     ThreadRef,
 )
 from reviewbyrobot.environment import Environments
+from reviewbyrobot.explain import REPORT_COMMENT, report_comment
 from reviewbyrobot.findings import DISMISSED, OPEN, Findings
 from reviewbyrobot.fixes import plan
 from reviewbyrobot.plugin_settings import PluginSettings
@@ -312,12 +313,19 @@ class Reviewer:
         since = None if force else await self._findings.last_reviewed(pr)
         if since == pr.head_sha or (pr.is_draft and not since and not force):
             return None
+        await self._reports.introduce(pr)
+        await self._reports.log(ref, f"Started reviewing {pr.head_sha[:7]}")
         await forge.set_status(pr, CheckStatus(state=CheckState.RUNNING, title="Reviewing"))
+        head = f"`{pr.head_sha[:7]}`"
+        await self._tell(ref, f"⏳ **I'm reviewing this again**, now at {head}.")
         try:
             row = await self._review(pr, since)
         except Exception as exc:
             log.warning("review of %s#%s failed: %s", ref.repo.full_name, ref.number, exc)
             await self._reports.log(ref, f"The review of {pr.head_sha[:7]} failed")
+            await self._tell(
+                ref, f"I couldn't review {head}. The report is about an earlier version."
+            )
             await forge.set_status(
                 pr,
                 CheckStatus(
@@ -328,7 +336,21 @@ class Reviewer:
             )
             raise
         await forge.set_status(pr, await self._findings.check_status(ref, row.summary))
+        await self._tell(ref, f"Last reviewed at {head}.")
         return row
+
+    async def _tell(self, ref: PullRequestRef, news: str) -> None:
+        """Say how a later review is going, in the comment that has the report's address. It is
+        edited, so nobody is notified. Before the report is ready there is no such comment."""
+        url = await self._reports.url(ref)
+        if not url or not (await self._findings.state(ref)).report_comment:
+            return
+        try:
+            await self._plugins.forge.comment(
+                ref, report_comment(url, news), sticky_key=REPORT_COMMENT
+            )
+        except PluginError as exc:  # the review matters more
+            log.warning("could not update the comment on %s: %s", ref, exc)
 
     async def _review(self, pr: PullRequest, since: str | None) -> ReviewRow:
         policy = await self._settings.policy(pr.ref.repo)

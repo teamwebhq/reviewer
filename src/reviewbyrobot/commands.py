@@ -194,15 +194,22 @@ class Commands:
         key = f"explain:{pr_key(ref)}"
         await self._queue.enqueue("try", payload, concurrency_key=key, max_attempts=1)
 
-    async def being_fixed(self, ref: PullRequestRef) -> list[str]:
-        """The titles of what is being fixed, or waits for that."""
+    async def _unfinished(self, ref: PullRequestRef, kind: str) -> list[dict[str, Any]]:
+        """The payloads of the jobs of this kind that run, or wait for their turn."""
         async with self._sessions() as session:
             query = select(Job.payload).where(
-                Job.kind == "fix",
+                Job.kind == kind,
                 Job.concurrency_key == pr_key(ref),
                 Job.status.in_(["queued", "running"]),
             )
-            jobs = list(await session.scalars(query))
+            return list(await session.scalars(query))
+
+    async def being_reviewed(self, ref: PullRequestRef) -> bool:
+        return bool(await self._unfinished(ref, "review"))
+
+    async def being_fixed(self, ref: PullRequestRef) -> list[str]:
+        """The titles of what is being fixed, or waits for that."""
+        jobs = await self._unfinished(ref, "fix")
         if not jobs:
             return []
         found = await self._findings.of(ref)

@@ -197,3 +197,45 @@ async def test_says_it_is_still_working(app: App) -> None:
     await app.opened()
     _, html = await page(app)
     assert "still working" not in html and 'class="sections"' in html
+
+
+async def test_says_that_it_is_reviewing_again(
+    app: App, agent: WorkingAgent, forge: LocalForge, monkeypatch
+) -> None:
+    await app.configure()
+    await app.opened()
+    old = forge.pull_requests[REF].head_sha
+    _, html = await page(app)
+    assert "Reviewing again" not in html and "new commits" not in html
+
+    commit(forge, "feature", more="1")
+    new = forge.pull_requests[REF].head_sha
+    run, seen = agent.run, []
+
+    async def watched(sandboxes, sandbox, task):
+        seen.append((await page(app))[1])
+        return await run(sandboxes, sandbox, task)
+
+    monkeypatch.setattr(agent, "run", watched)
+    await app.opened()
+    assert "Reviewing again" in seen[0] and "data-working" in seen[0]
+    assert f"There are new commits, up to <code>{new[:7]}</code>" in seen[0]
+    assert f"those from <code>{old[:7]}</code>" in seen[0]
+    assert f"Started reviewing {new[:7]}" in seen[0]
+    _, html = await page(app)
+    assert "Reviewing again" not in html and "new commits" not in html
+
+
+async def test_says_that_new_commits_could_not_be_reviewed(
+    app: App, agent: WorkingAgent, forge: LocalForge
+) -> None:
+    from reviewbyrobot.review import Reviewer, ReviewFailed
+
+    await app.configure()
+    await app.opened()
+    commit(forge, "feature", more="1")
+    agent.responses["review"] = {}
+    with pytest.raises(ReviewFailed):
+        await Reviewer(app.sessions, app.plugins).review(REF)
+    _, html = await page(app)
+    assert "but I couldn&#39;t review them" in html or "but I couldn't review them" in html

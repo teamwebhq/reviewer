@@ -142,6 +142,10 @@ class ReportPage:
         steps = explored.data.get("steps", []) if explored else []
         suggestions = explored.data.get("suggestions", []) if explored else []
         fixing = await self._commands.being_fixed(ref)
+        # The first review is among what the report still waits for, see `doing`.
+        again = latest is not None and await self._commands.being_reviewed(ref)
+        about = sections.get(ABOUT)
+        newer = about.head_sha if about and latest and about.head_sha != latest.head_sha else None
         order = {OPEN: 0, FIXED: 1, DISMISSED: 2}
         found.sort(key=lambda f: (order.get(f.status, 3), -f.severity))
 
@@ -163,7 +167,7 @@ class ReportPage:
         response = render(
             "report.html",
             ref=ref,
-            about=sections[ABOUT].data if ABOUT in sections else NOTHING_YET,
+            about=about.data if about else NOTHING_YET,
             sections=sections,
             token=token,
             may_ask=may_ask,
@@ -187,7 +191,9 @@ class ReportPage:
             ready=latest is not None
             or any(s.state != WORKING for n, s in sections.items() if n not in (ABOUT, CHANGES)),
             doing=" and ".join(", ".join(doing).rsplit(", ", 1)),
-            working=bool(fixing or doing),
+            again=again,
+            newer=newer,
+            working=bool(fixing or doing or again),
         )
         response.headers["X-Robots-Tag"] = "noindex"
         response.headers["Cache-Control"] = "private, no-store"
