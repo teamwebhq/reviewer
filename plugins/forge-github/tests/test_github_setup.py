@@ -57,12 +57,24 @@ def test_says_where_the_logo_goes() -> None:
     assert GitHubForge(options).setup_steps()[0].logo_url == "https://github.com/apps/k7-x4"
 
 
+def test_says_where_to_install_it() -> None:
+    options = {"app_id": "42", "private_key": "PEM", "slug": "k7-x4"}
+    assert GitHubForge().setup_steps()[0].install_url is None
+    kept = "https://ghe.example.com/github-apps/k7-x4/installations/new"
+    assert GitHubForge({**options, "install_url": kept}).setup_steps()[0].install_url == kept
+    # An App from before the address was kept
+    step = GitHubForge(options).setup_steps()[0]
+    assert step.install_url == "https://github.com/apps/k7-x4/installations/new"
+    assert step.install_label == "Install it on GitHub"
+
+
 async def test_code_becomes_credentials(github: FakeGitHub) -> None:
     forge = GitHubForge(transport=github.transport)
     result = await forge.finish_setup("github-app", {"code": "good-code"})
     assert result.options["app_id"] == "42"
     assert result.options["private_key"] == "PEM"
     assert result.next_url == "https://github.com/apps/test-reviewer/installations/new"
+    assert result.options["install_url"] == result.next_url
     with pytest.raises(PluginError, match="start again"):
         await forge.finish_setup("github-app", {"code": "used"})
     with pytest.raises(PluginError, match="valid code"):

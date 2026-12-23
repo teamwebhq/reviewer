@@ -8,7 +8,7 @@ weight: 4
 
 ### Switch a repository on
 
-Open **Repositories** and switch one on. If one is missing, the GitHub App isn't installed on it yet. Install it, then press **Refresh list**.
+Open **Repositories** and switch one on. If one is missing, the GitHub App isn't installed on it yet. Follow **Install it on GitHub** at the bottom of the page, choose it there, then press **Refresh list**.
 
 {{< pic name="repositories" alt="The Repositories page: three repositories are reviewed, the others are switched off" >}}
 

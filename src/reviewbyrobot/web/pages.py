@@ -168,7 +168,16 @@ class SettingsPages:
                     "last": f"#{last.number}, {ago(last.created_at)}" if last else "",
                 }
             )
-        return render("repos.html", on=on, off=off, total=len(repos), query=query, problem=problem)
+        install = next((s for s in self._plugins.forge.setup_steps() if s.install_url), None)
+        return render(
+            "repos.html",
+            on=on,
+            off=off,
+            total=len(repos),
+            query=query,
+            problem=problem,
+            install=install,
+        )
 
     @staticmethod
     def _repo_url(repo: RepoRef) -> str:

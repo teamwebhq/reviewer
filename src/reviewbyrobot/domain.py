@@ -276,6 +276,10 @@ class SetupStep(_Model):
     current: str = ""
     # Where its account's picture can be changed, if it has one. The wizard offers some to upload.
     logo_url: str | None = None
+    # Where the account is given access to repositories, if that is done on the other site,
+    # and what a button there should say. Shown wherever repositories may be missing.
+    install_url: str | None = None
+    install_label: str = "Give it access"
 
 
 class SetupRedirect(_Model):

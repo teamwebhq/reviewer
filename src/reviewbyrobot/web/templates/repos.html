@@ -35,7 +35,15 @@ the next pull request or push.</p>
 {% if off %}<h2>Not reviewed <span class="count">{{ off | length }}</span></h2>{{ rows(off, false) }}{% endif %}
 {% if not on and not off and not problem %}
 <p class="note">{% if query %}No repository matches “{{ query }}”. <a href="/">Show all</a>
-{% else %}The reviewer has no access to any repository yet. Give it some where you installed it, then
-<a href="/?refresh">refresh</a>.{% endif %}</p>
+{% else %}The reviewer has no access to any repository yet.{% if install %} Install it on the
+repositories it should see, then come back and refresh the list.{% else %} Give it some where you
+installed it, then <a href="/?refresh">refresh</a>.{% endif %}{% endif %}</p>
+{% if install and not query %}
+<div class="actions"><a class="button" href="{{ install.install_url }}" target="_blank" rel="noreferrer">{{ install.install_label }}</a>
+<a class="button quiet" href="/?refresh">Refresh list</a></div>
+{% endif %}
+{% elif install and not problem %}
+<p class="muted">Missing a repository? <a href="{{ install.install_url }}" target="_blank" rel="noreferrer">{{ install.install_label }}</a>
+and choose it there, then refresh the list.</p>
 {% endif %}
 {% endblock %}

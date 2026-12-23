@@ -44,6 +44,9 @@
 {% for item in view.fields %}{{ input(item.field) }}{% endfor %}
 <button>{{ step.title }}</button>
 </form></details></li>
+{% if step.install_url %}
+<li><div>Repositories<small>Which ones it can see</small></div><a class="button quiet" href="{{ step.install_url }}" target="_blank" rel="noreferrer">{{ step.install_label }}</a></li>
+{% endif %}
 {% if step.logo_url %}
 <li><details class="setting"><summary><span>Picture<small>What people see next to its comments</small></span><span class="change">Choose</span></summary>
 {% with logo_url = step.logo_url %}{% include "_faces.html" %}{% endwith %}

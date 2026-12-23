@@ -40,11 +40,20 @@ STEP = SetupStep(
 )
 
 
-def step(current: str, logo_url: str | None) -> SetupStep:
+INSTALL_LABEL = "Install it on GitHub"
+
+
+def step(current: str, logo_url: str | None, install_url: str | None = None) -> SetupStep:
     name, organization = STEP.fields
     name = name.model_copy(update={"suggestions": names(60)})
     return STEP.model_copy(
-        update={"fields": [name, organization], "current": current, "logo_url": logo_url}
+        update={
+            "fields": [name, organization],
+            "current": current,
+            "logo_url": logo_url,
+            "install_url": install_url,
+            "install_label": INSTALL_LABEL,
+        }
     )
 
 
@@ -144,9 +153,10 @@ async def convert(
             "client_id": app.get("client_id") or "",
             "client_secret": app.get("client_secret") or "",
             "settings_url": settings_url(web_url, app),
+            "install_url": f"{app['html_url']}/installations/new",
         },
         message=message,
         next_url=f"{app['html_url']}/installations/new",
-        next_label="Install it on GitHub",
+        next_label=INSTALL_LABEL,
         logo_url=settings_url(web_url, app),
     )

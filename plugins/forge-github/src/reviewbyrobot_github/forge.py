@@ -128,6 +128,7 @@ class GitHubForge:
         self._app_id = options.get("app_id", "")
         self._slug = options.get("slug", "")
         self._settings_url = options.get("settings_url", "")
+        self._install_url = options.get("install_url", "")
         self._client_id = options.get("client_id", "")
         self._client_secret = options.get("client_secret", "")
         # Env vars often carry a key's line breaks as a literal \n.
@@ -145,7 +146,11 @@ class GitHubForge:
         current = f"GitHub App {self._slug}" if self._client and self._slug else ""
         # Apps from before `settings_url` was kept: their public page.
         logo_url = self._settings_url or f"{self._web_url}/apps/{self._slug}"
-        return [setup.step(current, logo_url if current else None)]
+        # And from before `install_url` was: github.com's address for it.
+        install_url = self._install_url or f"{self._web_url}/apps/{self._slug}/installations/new"
+        if not current:
+            return [setup.step(current, None)]
+        return [setup.step(current, logo_url, install_url)]
 
     def setup_redirect(
         self,

@@ -32,7 +32,7 @@ The name is filled in. If someone has it already, GitHub says so, and you can ch
 
 ### Install it
 
-Press **Install it on GitHub**, and choose the repositories it may use. You can choose all of them: the reviewer leaves each alone until you switch it on.
+Press **Install it on GitHub**, and choose the repositories it may use. If you skip this, **Repositories** and **Connections** offer it again. You can choose all of them: the reviewer leaves each alone until you switch it on.
 
 ### Give it a face
 
