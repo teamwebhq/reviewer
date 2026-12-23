@@ -32,11 +32,15 @@ The name is filled in. If someone has it already, GitHub says so, and you can ch
 
 ### Install it
 
-Follow **Next step** to GitHub, and choose the repositories it may use. You can choose all of them: the reviewer leaves each alone until you switch it on.
+Press **Install it on GitHub**, and choose the repositories it may use. You can choose all of them: the reviewer leaves each alone until you switch it on.
 
 ### Give it a face
 
 This is optional. Pick one of the twelve robots to download its picture. Then follow the link to the App's settings, and upload it under **Display information**. GitHub has no way for the reviewer to do this for you.
+
+### Choose repositories
+
+Once the App is installed, press **Choose repositories** to pick the ones it reviews.
 
 {{< pic name="faces" alt="Twelve pictures of robots to choose from, on wheels, on tracks, on three legs and hovering" >}}
 

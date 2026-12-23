@@ -27,8 +27,8 @@ the next pull request or push.</p>
 {% endif %}
 {% if total %}
 <div class="bar">
-<form role="search"><input type="search" name="q" value="{{ query }}" placeholder="Find a repository" aria-label="Find a repository"></form>
-<a class="button quiet" href="/?refresh">Refresh list</a>
+<form role="search" class="find"><input type="search" name="q" value="{{ query }}" placeholder="Find a repository" aria-label="Find a repository"><button>Search</button></form>
+<a class="button quiet" href="/?refresh{% if query %}&amp;q={{ query | urlencode }}{% endif %}" title="Ask the forge again which repositories the reviewer can see">Refresh list</a>
 </div>
 {% endif %}
 {% if on %}<h2>Reviewed <span class="count">{{ on | length }}</span></h2>{{ rows(on, true) }}{% endif %}

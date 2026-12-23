@@ -3,11 +3,24 @@
 {% block tab %}Connections{% endblock %}
 {% block main %}
 <h1>{{ title }}: done</h1>
+{% set steps = result.next_url or result.logo_url %}
+{% set n = namespace(step=0) %}
+{% if result.next_url %}{% set n.step = n.step + 1 %}
+<h2>{{ n.step }}. {{ result.next_label }}</h2>
 <p>{{ result.message }}</p>
-{% if result.next_url %}<div class="actions"><a class="button" href="{{ result.next_url }}"{% if result.logo_url %} target="_blank" rel="noreferrer"{% endif %}>Next step</a></div>{% endif %}
-{% if result.logo_url %}
-<h2>Give it a face</h2>
+<div class="actions"><a class="button" href="{{ result.next_url }}" target="_blank" rel="noreferrer">{{ result.next_label }}</a></div>
+{% else %}
+<p>{{ result.message }}</p>
+{% endif %}
+{% if result.logo_url %}{% set n.step = n.step + 1 %}
+<h2>{{ n.step }}. Give it a face <span class="muted">(optional)</span></h2>
 {% with logo_url = result.logo_url %}{% include "_faces.html" %}{% endwith %}
 {% endif %}
-<p>After that, <a href="/">choose which repositories to review</a>.</p>
+{% if steps %}
+<h2>{{ n.step + 1 }}. Choose repositories</h2>
+<p>{% if result.next_url %}Once it is installed, switch{% else %}Switch{% endif %} on the repositories to review.</p>
+<div class="actions"><a class="button quiet" href="/?refresh">Choose repositories</a></div>
+{% else %}
+<div class="actions"><a class="button" href="/">Choose repositories</a></div>
+{% endif %}
 {% endblock %}

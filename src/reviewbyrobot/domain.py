@@ -289,4 +289,5 @@ class SetupResult(_Model):
     options: dict[str, str]  # stored encrypted, and passed to the plugin from now on
     message: str = ""
     next_url: str | None = None  # where the installer should go next, if anywhere
+    next_label: str = "Next step"  # what that step is, said as a button would say it
     logo_url: str | None = None  # as in SetupStep

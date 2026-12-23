@@ -147,5 +147,6 @@ async def convert(
         },
         message=message,
         next_url=f"{app['html_url']}/installations/new",
+        next_label="Install it on GitHub",
         logo_url=settings_url(web_url, app),
     )
