@@ -216,3 +216,49 @@ async def test_remembers_what_went_wrong(app: App, forge, drafts, monkeypatch) -
     drafts += [BAD_START, GOOD]
     assert (await ask(app, forge))["state"] == "proposed"
     assert any("failed" in problem for draft in seen for problem in draft["tried"])
+
+
+def unfinished(agent, monkeypatch, *files: str | None) -> None:
+    """The agent writes these, one per try, and runs out of time each time."""
+    left = list(files)
+
+    async def run(sandboxes, sandbox, task) -> AgentResult:
+        agent.tasks.append(task)
+        if text := left.pop(0):
+            await sandboxes.write_file(sandbox, "repo/.reviewer.yml", text.encode())
+        return AgentResult(ok=False, error="claude timed out")
+
+    monkeypatch.setattr(agent, "run", run)
+
+
+async def test_tries_what_is_there_when_the_time_is_up(app, forge, agent, monkeypatch) -> None:
+    unfinished(agent, monkeypatch, GOOD)
+    assert (await ask(app, forge))["state"] == "proposed"
+    [(patch, body)] = forge.proposals
+    assert "echo x > made" in patch.mbox
+    assert "didn't get to finish" in body and "The tests pass." in body
+
+
+async def test_repairs_it_after_the_time_was_up(app, forge, agent, monkeypatch) -> None:
+    unfinished(agent, monkeypatch, BAD_START, GOOD)
+    assert (await ask(app, forge))["state"] == "proposed"
+    assert "no database" in agent.tasks[1].prompt
+
+
+async def test_proposes_an_earlier_try_that_starts(app, forge, agent, monkeypatch) -> None:
+    unfinished(agent, monkeypatch, BAD_TEST, None)
+    assert (await ask(app, forge))["state"] == "proposed"
+    assert "What doesn't work yet: The tests fail." in forge.proposals[0][1]
+
+
+async def test_keeps_a_file_that_does_not_work(app, forge, agent, monkeypatch) -> None:
+    unfinished(agent, monkeypatch, BAD_START, None)
+    draft = await ask(app, forge)
+    assert draft["state"] == "failed" and draft["file"] == BAD_START
+    assert "timed out" in draft["text"] and "failed" in draft["text"]
+
+
+async def test_no_time_to_write_anything(app, forge, agent, monkeypatch) -> None:
+    unfinished(agent, monkeypatch, None)
+    draft = await ask(app, forge)
+    assert draft["state"] == "failed" and "timed out" in draft["text"] and not draft["file"]

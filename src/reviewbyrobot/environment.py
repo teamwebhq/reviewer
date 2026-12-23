@@ -255,9 +255,10 @@ class Environments:
             await session.merge(row)
 
     async def set_draft(
-        self, repo: RepoRef, state: str, text: str = "", url: str | None = None
+        self, repo: RepoRef, state: str, text: str = "", url: str | None = None, file: str = ""
     ) -> None:
-        await self._update(repo, draft={"state": state, "text": text, "url": url})
+        draft = {"state": state, "text": text, "url": url, "file": file}
+        await self._update(repo, draft=draft)
 
     async def update_draft(self, repo: RepoRef, state: str, draft: dict[str, Any]) -> bool:
         """Replace the draft, but only while it is in this state. Returns whether it was."""

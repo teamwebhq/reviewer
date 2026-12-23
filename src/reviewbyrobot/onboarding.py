@@ -22,7 +22,14 @@ from reviewbyrobot.domain import (
     PullRequestRef,
     RepoRef,
 )
-from reviewbyrobot.environment import SETUP_TIMEOUT_S, TEST_TIMEOUT_S, App, Environments, tail
+from reviewbyrobot.environment import (
+    SETUP_TIMEOUT_S,
+    START_TIMEOUT_S,
+    TEST_TIMEOUT_S,
+    App,
+    Environments,
+    tail,
+)
 from reviewbyrobot.jobs import JobQueue
 from reviewbyrobot.plugin_settings import PluginSettings
 from reviewbyrobot.plugins.interfaces import PluginError, Watchable
@@ -108,6 +115,11 @@ what isn't obvious.
 Work it out by doing it: run every command that you put in the file, in that order, and check that
 the app answers. Change no other file of the repository. If it can't work without such a change,
 say which one.
+
+You have {AGENT_TIMEOUT_S // 60} minutes. Write the file as soon as you have something that
+could work, and keep it up to date with what you find out: when the time is up, it is tried as it
+stands. Each command also has a limit when it is tried: {SETUP_TIMEOUT_S // 60} minutes in `setup`,
+{START_TIMEOUT_S // 60} in `start`, and {TEST_TIMEOUT_S // 60} for all of `test`.
 """
 
 AGAIN = """
@@ -123,6 +135,12 @@ You wrote the file already; it is there. I ran it on a fresh machine, and this w
 Find out why and repair the file. If the file isn't to blame, for example because the tests fail
 in the repository itself, leave it as it is and explain that.
 """
+
+
+UNFINISHED = (
+    "The agent didn't get to finish this, so nobody has described the file. "
+    "This is how far it got. Read it with care."
+)
 
 
 class Needed(BaseModel):
@@ -170,6 +188,7 @@ class Progress:
     phase: str = "Starting a machine"
     steps: list[str] = field(default_factory=list)  # the latest
     tried: list[str] = field(default_factory=list)  # what went wrong in each try so far
+    file: str = ""  # as last tried
     agent_in: Workspace | None = None  # where to look for what the agent is doing
 
     def begin(self, phase: str, agent_in: Workspace | None = None) -> None:
@@ -239,9 +258,9 @@ class Onboarding:
         await self._queue.enqueue(JOB, payload, concurrency_key=key, dedupe_key=key, max_attempts=1)
 
     async def run(self, repo: RepoRef, asked_on: PullRequestRef | None) -> None:
-        url = None
+        url, progress = None, Progress()
         try:
-            url, text = await self._watched(repo)
+            url, text = await self._watched(repo, progress)
             state = PROPOSED
         except Stopped:
             state, text = STOPPED, "Somebody stopped me."
@@ -251,14 +270,15 @@ class Onboarding:
             log.exception("could not write a %s for %s", FILE, repo.full_name)
             state = FAILED
             text = "Something went wrong on my side. The reviewer's log has the details."
-        await self._environments.set_draft(repo, state, text, url)
+        # Without a pull request, this is the only place where the work is kept.
+        await self._environments.set_draft(repo, state, text, url, "" if url else progress.file)
         if asked_on:
             said = f"I proposed a `{FILE}`: {url}" if url else f"No `{FILE}` yet. {text}"
             await self._plugins.forge.comment(asked_on, said)
 
-    async def _watched(self, repo: RepoRef) -> tuple[str, str]:
+    async def _watched(self, repo: RepoRef, progress: Progress) -> tuple[str, str]:
         """Do it, and meanwhile keep the page up to date and see whether to stop."""
-        progress, started = Progress(), utcnow().isoformat()
+        started = utcnow().isoformat()
 
         async def show() -> None:
             draft = {
@@ -318,16 +338,27 @@ class Onboarding:
         """Have the agent write the file, and run it ourselves on a machine that the agent hasn't
         touched, until it works or the agent has nothing left to change."""
         again, before, tries, trial = "", "", 0, Trial()
+        draft = Draft(written=False, explanation="")
         while True:
             what = "repairing" if tries else "writing"
             progress.begin(f"Try {tries + 1} of {TRIES}: the agent is {what} the file", app.space)
-            draft = await self._ask(app, PROMPT + app.about_variables() + again)
-            if not draft.written:
-                raise CannotDraft(draft.explanation)
             try:
-                text = (await app.space.read_file(f"{WORKDIR}/{FILE}")).decode()
-            except PluginError, UnicodeDecodeError:
-                raise CannotDraft("The agent said that it wrote the file, but didn't.") from None
+                draft = await self._ask(app, PROMPT + app.about_variables() + again)
+            except PluginError as exc:
+                log.warning("%s: the agent didn't finish: %s", pr.ref.repo.full_name, exc)
+                text = await self._file(app)
+                if text in (None, before):  # it added nothing to what we tried already
+                    if trial.starts:
+                        break
+                    raise CannotDraft(self._gave_up(exc, trial)) from exc
+                draft = Draft(written=True, explanation=UNFINISHED)
+            else:
+                if not draft.written:
+                    raise CannotDraft(draft.explanation)
+                text = await self._file(app)
+            if text is None:
+                raise CannotDraft("The agent said that it wrote the file, but didn't.")
+            progress.file = str(redact(text, app.space.variables))
             if text != before:
                 tries += 1
                 progress.begin(f"Try {tries} of {TRIES}: running the file on a fresh machine")
@@ -342,6 +373,18 @@ class Onboarding:
         if not trial.starts:
             raise CannotDraft(self._why_not(pr.ref.repo, draft, trial))
         return draft, trial
+
+    @staticmethod
+    async def _file(app: App) -> str | None:
+        try:
+            return (await app.space.read_file(f"{WORKDIR}/{FILE}")).decode()
+        except PluginError, UnicodeDecodeError:
+            return None
+
+    @staticmethod
+    def _gave_up(exc: PluginError, trial: Trial) -> str:
+        why = f"The agent didn't finish: {exc}."
+        return f"{why}\n\nBefore that: {trial.problem}" if trial.problem else why
 
     async def _ask(self, app: App, prompt: str) -> Draft:
         result = await app.space.run_agent(
