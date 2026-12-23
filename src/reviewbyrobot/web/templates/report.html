@@ -100,6 +100,7 @@ label.pick:hover { background: var(--wash); color: var(--ink); }
 .tag.busy { color: var(--ink); }
 .tag.busy::before { content: ""; display: inline-block; width: .45rem; height: .45rem; margin-right: .4rem; border-radius: 50%; background: var(--accent); vertical-align: .08em; animation: busy 1.4s ease-in-out infinite alternate; }
 @keyframes busy { to { opacity: .25; } }
+.note .tag.busy { background: none; padding: 0; }
 @media (prefers-reduced-motion: reduce) { .tag.busy::before { animation: none; } .toast { animation: none !important; } }
 button:disabled { opacity: .55; cursor: default; }
 .toasts { position: fixed; z-index: 2; top: 1rem; right: 1rem; width: min(24rem, 100vw - 2rem); display: grid; gap: .6rem; pointer-events: none; }
@@ -141,10 +142,12 @@ button:disabled { opacity: .55; cursor: default; }
 {% if troubles %}<span class="tag problem">{{ troubles }} problem{{ "" if troubles == 1 else "s" }} when trying it out</span>{% endif %}
 </p>
 </div>
-{% if for_agent %}<div class="agent"><button class="change" type="button" data-copy>Copy for your coding agent</button><small>What to paste into Claude Code, Codex or another agent</small></div>{% endif %}
+{% if for_agent and latest %}<div class="agent"><button class="change" type="button" data-copy>Copy for your coding agent</button><small>What to paste into Claude Code, Codex or another agent</small></div>{% endif %}
 </div>
+{% if doing %}<p class="note" role="status"><span class="tag busy"></span>I'm still working on this report: {{ doing }}. It fills in as I go, and this page keeps itself up to date.</p>{% endif %}
 {% if fixing %}<p class="note" role="status">I'm working on {{ fixing | length }} fix{{ "" if fixing | length == 1 else "es" }}: {{ fixing[:3] | join("; ") }}{% if fixing | length > 3 %}; and more{% endif %}.</p>{% endif %}
 
+{% if ready %}
 <div class="split">
 <nav class="sections" aria-label="Report">
 <a href="#explained">The change explained</a>
@@ -297,6 +300,7 @@ button:disabled { opacity: .55; cursor: default; }
 {% else %}<p class="muted">Not read yet.</p>{% endif %}
 </section>
 
+{% endif %}
 <section id="activity">
 <h2>What I did</h2>
 {% if activity %}
@@ -312,8 +316,8 @@ button:disabled { opacity: .55; cursor: default; }
 {% if for_agent %}<button class="change" type="button" data-copy>Copy for your coding agent</button>{% endif %}
 <button class="plain" type="button" data-clear>Clear</button>
 </form>
-</div>
-</div>
+{% if ready %}</div>
+</div>{% endif %}
 </div>
 <dialog class="box" aria-label="Pictures">
 <div><p></p><button type="button" data-step="-1">Previous</button><button type="button" data-step="1">Next</button><a target="_blank">Open the file</a><button type="button" data-close>Close</button></div>

@@ -124,7 +124,8 @@ def register_handlers(
                 await commands.fix(ref, None, ids)
             if review.own_work:
                 return  # the report's explanation still holds
-            await commands.explain(ref)
+            if not await commands.explain(ref):
+                await explainer.share(ref)  # the review is all the report will have
 
     @queue.handler("explain")
     async def handle_explain(payload: dict[str, Any]) -> None:
@@ -205,7 +206,7 @@ def create_app(settings: Settings | None = None, *, plugins: Plugins | None = No
         readers = Readers(loaded, auth)
         app.include_router(readers.router())
         queue = JobQueue(sessions, concurrency=settings.worker_concurrency)
-        explainer = Explainer(sessions, loaded, store)
+        explainer = Explainer(sessions, loaded, store, settings.public_url)
         onboarding = Onboarding(sessions, loaded, settings.public_url, store)
         commands = Commands(sessions, loaded, queue, explainer, onboarding)
         app.include_router(ReportPage(sessions, readers, commands, review_settings).router())

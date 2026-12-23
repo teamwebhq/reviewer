@@ -150,6 +150,15 @@ class ReportPage:
             files = sections[CHANGES].data["files"]
         hunks = {h["id"]: {**h, "path": f["path"]} for f in files for h in f["hunks"]}
         tour = sections.get(TOUR)
+        doing = [
+            words
+            for words, busy in (
+                ("reviewing the code", latest is None),
+                ("writing the explanation", tour is not None and tour.state == WORKING),
+                ("trying out the app", explored is not None and explored.state == WORKING),
+            )
+            if busy
+        ]
         told = {h for step in tour.data.get("steps", []) for h in step["hunks"]} if tour else set()
         response = render(
             "report.html",
@@ -174,7 +183,11 @@ class ReportPage:
             ],
             activity=await self._reports.activity(ref),
             cost=cost + sum(s.cost_usd or 0 for s in sections.values()),
-            working=bool(fixing) or any(s.state == WORKING for s in sections.values()),
+            # Something to read besides the log: until then the sections would all be empty.
+            ready=latest is not None
+            or any(s.state != WORKING for n, s in sections.items() if n not in (ABOUT, CHANGES)),
+            doing=" and ".join(", ".join(doing).rsplit(", ", 1)),
+            working=bool(fixing or doing),
         )
         response.headers["X-Robots-Tag"] = "noindex"
         response.headers["Cache-Control"] = "private, no-store"

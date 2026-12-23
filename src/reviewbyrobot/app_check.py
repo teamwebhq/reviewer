@@ -142,11 +142,9 @@ class AppCheck:
 
     async def _comment(self, pr: PullRequest, data: dict[str, Any]) -> None:
         url = await self._reports.link(pr.ref, self._public_url) if self._public_url else ""
+        # The report's address has a comment of its own, once the report is ready: see
+        # Explainer.share. The pictures here link into it.
         text = self._problem(pr, data) if data["problem"] else self._pages(pr, data["pages"], url)
-        if url:
-            link = f"**[Open the report]({url})**: the change explained step by step, how the app "
-            link += "looks and works with it, and everything I did here."
-            text = f"{link}\n\n{text}".strip()
         commented = (await self._findings.state(pr.ref)).app_comment
         if not text:
             if not commented:

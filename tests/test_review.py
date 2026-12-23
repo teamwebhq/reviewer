@@ -229,3 +229,53 @@ async def test_next_review_settles_and_remembers(
     assert await reviewer.review(second)
     text = agent.tasks[2].prompt
     assert "- Wrong (because: minus is intended)" in text and "Subtracts" not in text
+
+
+async def test_report_link_waits_for_the_report(
+    sessions, plugins: Plugins, forge: LocalForge
+) -> None:
+    url = "https://rbr.test"
+    queue, settings = JobQueue(sessions), ReviewSettingsStore(sessions)
+    reviewer = Reviewer(sessions, plugins, url)
+    explainer = Explainer(sessions, plugins, public_url=url)
+    onboarding = Onboarding(sessions, plugins)
+    register_handlers(
+        queue,
+        plugins,
+        reviewer,
+        Replier(sessions, plugins),
+        Fixer(sessions, plugins),
+        Resolver(sessions, plugins),
+        settings,
+        Environments(sessions, plugins),
+        explainer,
+        Cleanup(sessions, plugins),
+        onboarding,
+        Commands(sessions, plugins, queue, explainer, onboarding),
+    )
+    await settings.set_enabled(REPO, True)
+    explain = explainer.explain
+
+    async def watched(ref) -> None:
+        assert not links()  # reviewed, but the report is still being written
+        await explain(ref)
+
+    explainer.explain = watched  # type: ignore[method-assign]
+
+    def links() -> list[str]:
+        return [body for _, body in forge.comments if f"{url}/report/" in body]
+
+    async def deliver(head: str) -> None:
+        event = PullRequestChanged(
+            delivery_id=head, pr=REF, action="updated", actor="a", head_sha=head
+        )
+        await queue.enqueue("forge_event", {"event": event.model_dump(mode="json")})
+        while await queue.run_one():
+            pass
+
+    await deliver("x")
+    assert len(links()) == 1
+    assert links()[0].startswith("**[Read my report on this PR](https://rbr.test/report/")
+    forge.pull_requests[REF] = forge.pull_requests[REF].model_copy(update={"head_sha": "y"})
+    await deliver("y")
+    assert len(links()) == 1  # once, however often it is reviewed

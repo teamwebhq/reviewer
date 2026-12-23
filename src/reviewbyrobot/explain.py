@@ -47,6 +47,7 @@ MAX_PICTURES = 20
 MAX_PICTURE_BYTES = 4_000_000
 PICTURES = "exploration"
 TASK_TIMEOUT_S = 1500
+REPORT_COMMENT = "report"  # the comment with the report's address
 
 
 class TourStep(BaseModel):
@@ -272,8 +273,10 @@ class Explainer:
         sessions: async_sessionmaker[AsyncSession],
         plugins: Plugins,
         saved: PluginSettings | None = None,
+        public_url: str = "",
     ) -> None:
         self._plugins = plugins
+        self._public_url = public_url
         self._environments = Environments(sessions, plugins, saved)
         self._reports = Reports(sessions)
         self._findings = Findings(sessions)
@@ -312,7 +315,27 @@ class Explainer:
         url = await self._reports.url(ref)
         await asked.answer(self._plugins.forge, ref, tried(section, url))
 
+    async def share(self, ref: PullRequestRef) -> None:
+        """Post the report's address, once: after the first review and explanation are done, so
+        that whoever follows it finds the report written."""
+        if not self._public_url or (await self._findings.state(ref)).report_comment:
+            return
+        url = await self._reports.link(ref, self._public_url)
+        text = (
+            f"**[Read my report on this PR]({url})**\n\n"
+            "I've created an explainer for how this PR works and any issues I found. "
+            "I'll keep it updated as the PR changes."
+        )
+        await self._plugins.forge.comment(ref, text, sticky_key=REPORT_COMMENT)
+        await self._findings.update_state(ref, report_comment=True)
+
     async def explain(self, ref: PullRequestRef) -> None:
+        try:
+            await self._explain(ref)
+        finally:
+            await self.share(ref)  # what is there is worth reading, even if some of it failed
+
+    async def _explain(self, ref: PullRequestRef) -> None:
         policy = await self._settings.policy(ref.repo)
         pr = await self._plugins.forge.get_pull_request(ref)
         wanted = {TOUR: policy.explain, EXPLORATION: policy.explore}

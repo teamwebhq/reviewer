@@ -166,14 +166,17 @@ class Commands:
         }
         await self._queue.enqueue("fix", payload, concurrency_key=pr_key(ref))
 
-    async def explain(self, ref: PullRequestRef) -> None:
-        if await self._explainer.announce(ref):
-            key = f"explain:{pr_key(ref)}"
-            payload = {"pr": ref.model_dump(mode="json")}
-            # Under its own key: replies and fixes shouldn't have to wait for this.
-            await self._queue.enqueue(
-                "explain", payload, concurrency_key=key, dedupe_key=key, max_attempts=1
-            )
+    async def explain(self, ref: PullRequestRef) -> bool:
+        """Queue the longer look at it. Returns whether there is one to come."""
+        if not await self._explainer.announce(ref):
+            return False
+        key = f"explain:{pr_key(ref)}"
+        payload = {"pr": ref.model_dump(mode="json")}
+        # Under its own key: replies and fixes shouldn't have to wait for this.
+        await self._queue.enqueue(
+            "explain", payload, concurrency_key=key, dedupe_key=key, max_attempts=1
+        )
+        return True
 
     async def try_out(self, ref: PullRequestRef, asked: Asked) -> None:
         there = await self.items(ref)

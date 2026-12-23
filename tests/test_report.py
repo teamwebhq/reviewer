@@ -115,7 +115,8 @@ async def test_link_is_posted_and_stays(app: App, plugins, forge: LocalForge) ->
         async with Environments(app.sessions, plugins).open(pr) as running:
             await check.look_and_report(running, pr)
     link = await Reports(app.sessions).link(REF, "https://reviewer.example")
-    assert [link in body for _, body in forge.comments] == [True, True]
+    # The address has a comment of its own once the report is ready (test_review), not this one.
+    assert not any("Read my report" in body for _, body in forge.comments)
     assert (await app.findings.check_status(REF)).details_url == link
     assert await Reports(app.sessions).find("guess") is None
 
@@ -181,3 +182,18 @@ item      GET, POST  /items/<id>
     assert route.attrs == {"methods": "GET, POST", "endpoint": "item"}
     with pytest.raises(ValueError):
         flask_routes("no")
+
+
+async def test_says_it_is_still_working(app: App) -> None:
+    from reviewbyrobot.explain import Explainer
+
+    await app.configure(explain=True, explore=True)
+    await Explainer(app.sessions, app.plugins).announce(REF)
+    shown = await report_page(app.sessions, app.plugins).page(REF, for_agent="https://x/a.md")
+    html = bytes(shown.body).decode()
+    assert "still working on this report: reviewing the code, writing the explanation and " in html
+    assert 'class="sections"' not in html  # nothing in them yet
+    assert "data-copy" not in html.split('<form class="ask"')[0]  # nothing to hand over yet
+    await app.opened()
+    _, html = await page(app)
+    assert "still working" not in html and 'class="sections"' in html

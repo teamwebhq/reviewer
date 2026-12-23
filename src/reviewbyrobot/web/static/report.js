@@ -73,13 +73,22 @@ function settle() {  // after loading and after each refresh
   choose();
   mark();
 }
+let picked = null;  // the section last clicked on, which may be too near the end to scroll to
 function mark() {  // the section that is being read
   const links = [...document.querySelectorAll(".sections a")];
-  const at = links.findLast(a => document.querySelector(a.hash).getBoundingClientRect().top < innerHeight / 3);
+  const at = links.findLast(a => document.querySelector(a.hash).getBoundingClientRect().top < 80);
   const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 4;
-  for (const a of links) a.toggleAttribute("aria-current", a === (end && scrollY ? links.at(-1) : at || links[0]));
+  const current = links.find(a => a.hash === picked) || (end && scrollY ? links.at(-1) : at || links[0]);
+  for (const a of links) a.toggleAttribute("aria-current", a === current);
 }
 addEventListener("scroll", mark, { passive: true });
+document.addEventListener("click", e => {
+  const link = e.target.closest(".sections a");
+  if (!link) return;
+  picked = link.hash;
+  requestAnimationFrame(mark);
+});
+for (const name of ["wheel", "touchmove", "keydown"]) addEventListener(name, () => { picked = null; }, { passive: true });
 
 // --- What was ticked, for the reviewer or for a coding agent ---------------------------------
 const boxes = () => [...document.querySelectorAll(".pick input")];
